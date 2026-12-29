@@ -1,0 +1,25 @@
+{% macro meter(used, limit, label) %}
+  {% set share = (100 * used / limit) if limit else 100 %}
+  <div class="meter{% if share >= 100 %} is-full{% elif share >= 80 %} is-high{% endif %}">
+    <span class="meter-text"><strong>{{ used|thousands }}</strong> de {{ limit|thousands }}</span>
+    <span class="meter-track" role="img" aria-label="{{ label }}: {{ share|round|int }}% del límite"><span style="width: {{ [share, 100]|min }}%"></span></span>
+  </div>
+{% endmacro %}
+
+{% macro status_tag(store) %}
+  <span class="tag {{ 'is-ok' if store.is_active else 'is-off' }}">{{ 'Activo' if store.is_active else 'Suspendido' }}</span>
+{% endmacro %}
+
+{% macro settings_fields(form) %}
+  <label>Nombre <input name="name" required maxlength="255" value="{{ form.name or '' }}"></label>
+  {{ caller() if caller }}
+  <label>Sitios habilitados
+    <textarea name="allowed_origins" rows="3" placeholder="https://www.ejemplo.com">{{ form.allowed_origins or '' }}</textarea>
+    <small>Uno por línea. Las keys públicas solo funcionan desde estos sitios.</small>
+  </label>
+  <div class="field-row">
+    <label>Solicitudes por minuto <input name="requests_per_minute" type="number" min="0" required value="{{ form.requests_per_minute }}"></label>
+    <label>Solicitudes por mes <input name="requests_per_month" type="number" min="0" required value="{{ form.requests_per_month }}"></label>
+    <label>Reemplazos por mes <input name="replacements_per_month" type="number" min="0" required value="{{ form.replacements_per_month }}"></label>
+  </div>
+{% endmacro %}

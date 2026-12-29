@@ -3,27 +3,31 @@ import re
 
 from botocore.exceptions import BotoCoreError, ClientError
 from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request
-from sqlalchemy.orm import selectinload
 
-from app.models import Product
+from app.models import Store
+from app.services.admin_auth import require_admin
 from app.services.analytics import (
     InvalidTimeframeError,
     build_snapshot,
-    record_photo_submission,
-    record_replacement,
+    find_visit,
+    record_product_search,
     resolve_window,
+    start_visit,
 )
-from app.services.catalog import product_to_dict, search_products
-from app.services.detector import InvalidImageError, clamp_threshold, detect_objects, load_image
+from app.services.catalog import find_product, product_to_dict, search_products
+from app.services.detector import InvalidImageError, clamp_threshold, load_image
 from app.services.overlay import (
     assign_display_names,
     attach_search_urls,
     encode_jpeg_data_uri,
     overlay_objects,
 )
-from app.services.replacement import ReplacementError, replace_object_in_image
+from app.services.replacement import ReplacementError
 from app.services.samples import read_sample
 from app.services.storage import download_image
+from app.services.stores import default_store
+from app.services.tryon import detect_in_photo, replace_in_photo
+from app.services.usage import LimitExceededError, count_request
 
 bp = Blueprint("main", __name__)
 
@@ -60,6 +64,24 @@ def _render(
     )
 
 
+UNAVAILABLE_MESSAGE = "El servicio no está disponible en este momento. Intente más tarde."
+
+
+def _site_store() -> tuple[Store | None, int]:
+    """Count one request of the built-in site against its store.
+
+    Returns the store and 200, or None and the status to answer with.
+    """
+    store = default_store()
+    if store is None or not store.is_active:
+        return None, 503
+    try:
+        count_request(store)
+    except LimitExceededError:
+        return None, 429
+    return store, 200
+
+
 def _requested_image_bytes() -> bytes | None:
     """Return the bytes of the sample chosen in the form, or of the uploaded file.
 
@@ -89,6 +111,9 @@ def detect():
             threshold=threshold,
             status=400,
         )
+    store, status = _site_store()
+    if store is None:
+        return _render(error=UNAVAILABLE_MESSAGE, threshold=threshold, status=status)
 
     try:
         image = load_image(image_bytes)
@@ -100,15 +125,12 @@ def detect():
         )
 
     image_width, image_height = image.size
-    objects = detect_objects(image, threshold=threshold)
-    for index, obj in enumerate(objects):
-        # Ids must be assigned before overlay stacking so list and boxes stay paired.
-        obj["id"] = f"obj-{index}"
-    record_photo_submission(
-        [obj["label"] for obj in objects], sample_id=request.form.get("sample") or None
+    visit = start_visit(store)
+    objects = detect_in_photo(
+        store, visit, image, threshold, sample_id=request.form.get("sample") or None
     )
     assign_display_names(objects)
-    attach_search_urls(objects)
+    attach_search_urls(objects, visit.uuid if visit else None)
     overlays = overlay_objects(objects, image_width, image_height)
     return _render(
         threshold=threshold,
@@ -126,12 +148,11 @@ def replace():
 
     Returns the new image as PNG, or a JSON error with a message for the user.
     """
+    store, status = _site_store()
+    if store is None:
+        return jsonify({"error": UNAVAILABLE_MESSAGE}), status
     uploaded = request.files.get("image")
-    product = (
-        Product.query.options(selectinload(Product.images))
-        .filter_by(uuid=request.form.get("product_uuid", ""))
-        .first()
-    )
+    product = find_product(store.id, request.form.get("product_uuid", ""))
     box = {key: request.form.get(key, type=int) for key in ("xmin", "ymin", "xmax", "ymax")}
     label = (request.form.get("label") or "").strip()
     # Size of the photo the box belongs to; it differs from the sent image when replacing again.
@@ -142,13 +163,17 @@ def replace():
         return jsonify({"error": "Faltan datos para reemplazar el objeto."}), 400
 
     try:
-        png = replace_object_in_image(uploaded.read(), product, label, box, box_image_size)
+        visit = find_visit(store, request.form.get("visit"))
+        result = replace_in_photo(
+            store, visit, uploaded.read(), product, label, box, box_image_size
+        )
     except InvalidImageError:
         return jsonify({"error": "La imagen no es válida o está dañada."}), 400
     except ReplacementError as error:
         return jsonify({"error": str(error)}), 502
-    record_replacement(label, product)
-    return Response(png, mimetype="image/png")
+    except LimitExceededError:
+        return jsonify({"error": UNAVAILABLE_MESSAGE}), 429
+    return Response(result.png, mimetype="image/png")
 
 
 @bp.get("/object_search")
@@ -157,6 +182,9 @@ def object_search():
 
     The box is echoed back for the later replace step; the search only uses the label.
     """
+    store, status = _site_store()
+    if store is None:
+        return jsonify({"error": UNAVAILABLE_MESSAGE}), status
     query = (request.args.get("q") or "").strip()
     box = {
         "xmin": request.args.get("xmin", type=int),
@@ -164,17 +192,20 @@ def object_search():
         "xmax": request.args.get("xmax", type=int),
         "ymax": request.args.get("ymax", type=int),
     }
-    results = [product_to_dict(product) for product in search_products(query)]
+    results = [product_to_dict(product) for product in search_products(store.id, query)]
+    record_product_search(store, find_visit(store, request.args.get("visit")), query, len(results))
     return jsonify({"query": query, "box": box, "results": results})
 
 
 @bp.get("/analytics")
+@require_admin
 def analytics():
     """Live usage dashboard; the page polls /analytics/data for its numbers."""
     return render_template("analytics.html")
 
 
 @bp.get("/analytics/data")
+@require_admin
 def analytics_data():
     """Return the analytics numbers of a timeframe as JSON; never cached so the page stays live.
 
@@ -189,6 +220,7 @@ def analytics_data():
     response = jsonify(build_snapshot(*window))
     response.headers["Cache-Control"] = "no-store"
     return response
+
 
 @bp.get("/media/<path:key>")
 def media(key):

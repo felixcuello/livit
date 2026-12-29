@@ -49,10 +49,10 @@ def assign_display_names(objects: list[dict]) -> None:
         obj["display_name"] = f"{label} {seen[label]}"
 
 
-def attach_search_urls(objects: list[dict]) -> None:
+def attach_search_urls(objects: list[dict], visit_uuid: str | None = None) -> None:
     """Put detector box pixels on the catalog search URL.
 
-    Later search and replace steps must know which crop was selected.
+    Later search and replace steps must know which crop was selected, and in which visit.
     """
     for obj in objects:
         box = obj["box"]
@@ -63,6 +63,7 @@ def attach_search_urls(objects: list[dict]) -> None:
                 "ymin": box["ymin"],
                 "xmax": box["xmax"],
                 "ymax": box["ymax"],
+                **({"visit": visit_uuid} if visit_uuid else {}),
             }
         )
 

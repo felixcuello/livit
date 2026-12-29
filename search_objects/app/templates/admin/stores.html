@@ -1,0 +1,31 @@
+{% extends "admin/base.html" %}
+{% from "admin/_macros.html" import meter, status_tag %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Negocios</h1>
+    <p class="muted">Uso del mes en curso (UTC)</p>
+  </div>
+  <a class="button primary" href="{{ url_for('admin.new_store') }}">Nuevo negocio</a>
+</div>
+{% if stores %}
+<div class="card table-card">
+  <table>
+    <thead><tr><th>Negocio</th><th>Estado</th><th>Solicitudes</th><th>Reemplazos</th><th class="number">Costo de imágenes</th></tr></thead>
+    <tbody>
+      {% for store in stores %}
+      <tr>
+        <td><a class="strong" href="{{ url_for('admin.store_detail', uuid=store.uuid) }}">{{ store.name }}</a><div class="muted">{{ store.slug }}</div></td>
+        <td>{{ status_tag(store) }}</td>
+        <td>{{ meter(usage[store.id].requests, store.requests_per_month, 'Solicitudes') }}</td>
+        <td>{{ meter(usage[store.id].replacements, store.replacements_per_month, 'Reemplazos') }}</td>
+        <td class="number">{{ costs[store.id]|usd }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="card">Todavía no hay negocios.</p>
+{% endif %}
+{% endblock %}

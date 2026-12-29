@@ -2,10 +2,7 @@ import io
 import threading
 from functools import lru_cache
 
-import torch
 from PIL import Image, UnidentifiedImageError
-from torchvision.ops import nms
-from transformers import pipeline
 
 MODEL_ID = "google/owlv2-base-patch16-ensemble"
 NMS_IOU_THRESHOLD = 0.5
@@ -32,6 +29,8 @@ FURNITURE_LABELS = {
     "doorknob": "picaporte",
 }
 
+# torch and transformers are imported inside the functions that need them: they take seconds to
+# load, and commands, migrations and tests do not use the model.
 _inference_lock = threading.Lock()
 
 
@@ -40,6 +39,8 @@ class InvalidImageError(ValueError):
 
 
 def select_device():
+    import torch
+
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():
@@ -49,13 +50,15 @@ def select_device():
 
 @lru_cache(maxsize=1)
 def get_detector():
+    from transformers import pipeline
+
     return pipeline("zero-shot-object-detection", model=MODEL_ID, device=select_device())
 
 
 def load_image(data: bytes) -> Image.Image:
     try:
         return Image.open(io.BytesIO(data)).convert("RGB")
-    except (UnidentifiedImageError, OSError) as error:
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
         raise InvalidImageError("Unsupported or corrupted image file") from error
 
 
@@ -68,6 +71,9 @@ def clamp_threshold(value: float | None) -> float:
 def _suppress_overlaps(detections):
     if not detections:
         return []
+    import torch
+    from torchvision.ops import nms
+
     boxes = torch.tensor(
         [[d["box"]["xmin"], d["box"]["ymin"], d["box"]["xmax"], d["box"]["ymax"]] for d in detections],
         dtype=torch.float32,

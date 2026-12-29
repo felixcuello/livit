@@ -6,17 +6,18 @@ from sqlalchemy import func, literal_column, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
-from app.models import Product
+from app.models import Product, Store
 from app.models.analytics import (
     SOURCE_SAMPLE,
     SOURCE_UPLOAD,
     DetectedObject,
     ObjectReplacement,
     PhotoSubmission,
+    ProductSearch,
+    Visit,
 )
+from app.services.replacement import ReplacementResult
 
-# Detected objects are always counted for this provider until more providers are imported.
-DETECTION_PROVIDER = "bercomat"
 RANKING_SIZE = 10
 DEFAULT_RANGE = "1h"
 # Timeframes offered by the page, in minutes. A month is 30 days.
@@ -31,7 +32,46 @@ class InvalidTimeframeError(ValueError):
     """The requested timeframe is unknown or malformed; the message is safe to show the user."""
 
 
-def record_photo_submission(labels: list[str], sample_id: str | None = None) -> None:
+def start_visit(store: Store) -> Visit | None:
+    """Create a visit of the store, or return None when it cannot be stored."""
+    try:
+        visit = Visit(store_id=store.id)
+        db.session.add(visit)
+        db.session.commit()
+        return visit
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Could not record the visit")
+        return None
+
+
+def find_visit(store: Store, uuid: str | None) -> Visit | None:
+    """Return a visit by its public id, only if it belongs to the store."""
+    if not uuid:
+        return None
+    return db.session.scalar(select(Visit).where(Visit.store_id == store.id, Visit.uuid == uuid))
+
+
+def record_product_search(store: Store, visit: Visit | None, label: str, results: int) -> None:
+    """Store one product search; a failure is logged and swallowed."""
+    try:
+        db.session.add(
+            ProductSearch(
+                store_id=store.id,
+                visit_id=visit.id if visit else None,
+                label=label[:128],
+                results=results,
+            )
+        )
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Could not record the product search")
+
+
+def record_photo_submission(
+    store: Store, visit: Visit | None, labels: list[str], sample_id: str | None = None
+) -> None:
     """Store one photo submission and, for uploaded photos only, the labels found in it.
 
     Sample photos always give the same objects, so their labels would only add noise.
@@ -40,7 +80,11 @@ def record_photo_submission(labels: list[str], sample_id: str | None = None) -> 
     try:
         source = SOURCE_SAMPLE if sample_id else SOURCE_UPLOAD
         submission = PhotoSubmission(
-            provider=DETECTION_PROVIDER, source=source, sample_id=sample_id
+            store_id=store.id,
+            visit_id=visit.id if visit else None,
+            provider=store.slug,
+            source=source,
+            sample_id=sample_id,
         )
         db.session.add(submission)
         if source == SOURCE_UPLOAD:
@@ -49,7 +93,7 @@ def record_photo_submission(labels: list[str], sample_id: str | None = None) -> 
                 DetectedObject(
                     photo_submission_id=submission.id,
                     label=label,
-                    provider=DETECTION_PROVIDER,
+                    provider=store.slug,
                 )
                 for label in labels
             )
@@ -59,7 +103,9 @@ def record_photo_submission(labels: list[str], sample_id: str | None = None) -> 
         current_app.logger.exception("Could not record the photo submission")
 
 
-def record_replacement(label: str, product: Product) -> None:
+def record_replacement(
+    store: Store, visit: Visit | None, label: str, product: Product, result: ReplacementResult
+) -> None:
     """Store one successful replacement of an object type by a catalog product.
 
     A failure is logged and swallowed because analytics must never break the user flow.
@@ -67,10 +113,16 @@ def record_replacement(label: str, product: Product) -> None:
     try:
         db.session.add(
             ObjectReplacement(
-                label=label,
+                store_id=store.id,
+                visit_id=visit.id if visit else None,
+                label=label[:128],
                 product_id=product.id,
                 product_name=product.name,
                 provider=product.provider.name if product.provider else None,
+                image_model=result.model,
+                text_input_tokens=result.text_input_tokens,
+                image_input_tokens=result.image_input_tokens,
+                output_tokens=result.output_tokens,
             )
         )
         db.session.commit()

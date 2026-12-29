@@ -8,8 +8,8 @@ from app.services.storage import public_url
 MAX_RESULTS = 50
 
 
-def search_products(query: str) -> list[Product]:
-    """Find products whose name or description contains the query, ignoring case and accents.
+def search_products(store_id: int, query: str) -> list[Product]:
+    """Find products of a store whose name or description contains the query, ignoring case and accents.
 
     Photos and provider are loaded together with the products to avoid one query per product.
     The match is a substring scan (no index), which is fine for a small catalog.
@@ -20,15 +20,25 @@ def search_products(query: str) -> list[Product]:
         select(Product)
         .options(joinedload(Product.provider), selectinload(Product.images))
         .where(
+            Product.store_id == store_id,
             or_(
                 Product.name.icontains(query, autoescape=True),
                 Product.description.icontains(query, autoescape=True),
-            )
+            ),
         )
         .order_by(Product.id)
         .limit(MAX_RESULTS)
     )
     return list(db.session.scalars(statement))
+
+
+def find_product(store_id: int, uuid: str) -> Product | None:
+    """Return a product with its photos, only if it belongs to the store."""
+    return db.session.scalar(
+        select(Product)
+        .options(joinedload(Product.provider), selectinload(Product.images))
+        .where(Product.store_id == store_id, Product.uuid == uuid)
+    )
 
 
 def product_to_dict(product: Product) -> dict:

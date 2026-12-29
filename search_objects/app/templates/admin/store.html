@@ -1,0 +1,88 @@
+{% extends "admin/base.html" %}
+{% from "admin/_macros.html" import meter, status_tag, settings_fields %}
+{% block title %}{{ store.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ store.name }} {{ status_tag(store) }}</h1>
+    <p class="muted">{{ store.slug }} · {{ product_count|thousands }} productos</p>
+  </div>
+  <form method="post" action="{{ url_for('admin.change_status', uuid=store.uuid) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="status" value="{{ 'suspended' if store.is_active else 'active' }}">
+    <button class="{{ 'danger' if store.is_active }}">{{ 'Suspender' if store.is_active else 'Activar' }}</button>
+  </form>
+</div>
+
+{% if new_key %}
+<section class="card key-reveal" role="status">
+  <h2>Copiá la key ahora</h2>
+  <p>No se vuelve a mostrar. Si se pierde, hay que crear otra.</p>
+  <input class="mono" readonly value="{{ new_key }}" aria-label="API key nueva" onfocus="this.select()">
+</section>
+{% endif %}
+
+<section class="stats">
+  <div class="card"><h2>Solicitudes del mes</h2>{{ meter(month.requests, store.requests_per_month, 'Solicitudes') }}</div>
+  <div class="card"><h2>Reemplazos del mes</h2>{{ meter(month.replacements, store.replacements_per_month, 'Reemplazos') }}</div>
+  <div class="card"><h2>Costo de imágenes del mes</h2><p class="figure">{{ cost|usd }}</p><p class="muted">Estimado con el precio por token de OpenAI</p></div>
+</section>
+
+<section class="card">
+  <h2>API keys</h2>
+  {% if store.api_keys %}
+  <div class="scroll"><table>
+    <thead><tr><th>Nombre</th><th>Tipo</th><th>Key</th><th>Último uso (UTC)</th><th></th></tr></thead>
+    <tbody>
+      {% for key in store.api_keys %}
+      <tr class="{{ 'is-revoked' if key.revoked_at }}">
+        <td class="strong">{{ key.name }}</td>
+        <td>{{ 'Pública' if key.kind == 'public' else 'Secreta' }}</td>
+        <td class="mono">{{ key.hint }}…</td>
+        <td>{{ key.last_used_at.strftime('%d/%m/%Y %H:%M') if key.last_used_at else 'Nunca' }}</td>
+        <td class="number">
+          {% if key.revoked_at %}<span class="tag is-off">Revocada</span>{% else %}
+          <form method="post" action="{{ url_for('admin.revoke_key', uuid=store.uuid, key_uuid=key.uuid) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <button class="danger small" aria-label="Revocar {{ key.name }}">Revocar</button>
+          </form>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">Este negocio todavía no tiene keys.</p>
+  {% endif %}
+  <form class="inline-form" method="post" action="{{ url_for('admin.create_key', uuid=store.uuid) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Nombre <input name="name" required maxlength="128" placeholder="Sitio web"></label>
+    <label>Tipo
+      <select name="kind">
+        <option value="public">Pública, para el sitio web</option>
+        <option value="secret">Secreta, para un servidor</option>
+      </select>
+    </label>
+    <button class="primary">Crear key</button>
+  </form>
+</section>
+
+<form class="card" method="post" action="{{ url_for('admin.update_store', uuid=store.uuid) }}">
+  <h2>Datos y límites</h2>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {{ settings_fields(form) }}
+  <div class="actions"><button class="primary">Guardar cambios</button></div>
+</form>
+
+<section class="card">
+  <h2>Uso por día (UTC)</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Día</th><th class="number">Solicitudes</th><th class="number">Reemplazos</th></tr></thead>
+    <tbody>
+      {% for entry in days %}
+      <tr><td>{{ entry.day.strftime('%d/%m/%Y') }}</td><td class="number">{{ entry.requests|thousands }}</td><td class="number">{{ entry.replacements|thousands }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

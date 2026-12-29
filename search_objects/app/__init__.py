@@ -1,21 +1,28 @@
 import importlib
 
-from flask import Flask, render_template
+import click
+from flask import Flask, render_template, request
 from sqlalchemy import text
 
+from app.admin import bp as admin_bp
+from app.api import api_error
+from app.api import bp as api_bp
 from app.config import Config
 from app.extensions import db, migrate
 from app.routes import bp
 from app.services.samples import SAMPLES
 
 
-def create_app() -> Flask:
+def create_app(overrides: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.config.from_object(Config)
+    app.config.update(overrides or {})
     db.init_app(app)
     migrate.init_app(app, db)
     importlib.import_module("app.models")
     app.register_blueprint(bp)
+    app.register_blueprint(api_bp)
+    app.register_blueprint(admin_bp)
     _register_cli(app)
 
     @app.context_processor
@@ -25,6 +32,8 @@ def create_app() -> Flask:
 
     @app.errorhandler(413)
     def request_entity_too_large(_error):
+        if request.path.startswith(f"{api_bp.url_prefix}/"):
+            return api_error(413, "image_too_large", "La imagen supera el tamaño máximo permitido.")
         return (
             render_template(
                 "detect.html",
@@ -57,6 +66,19 @@ def _register_cli(app: Flask) -> None:
         from app.seeds import seed_products
 
         print(f"created {seed_products()} products")
+
+    @app.cli.command("create-admin")
+    @click.argument("email")
+    @click.password_option(prompt="Password")
+    def create_admin(email: str, password: str) -> None:
+        """Create a Livit admin, or change the password of an existing one."""
+        from app.services.admin_auth import AdminDataError, save_admin
+
+        try:
+            created = save_admin(email, password)
+        except AdminDataError as error:
+            raise click.ClickException(str(error)) from error
+        print("admin created" if created else "password changed")
 
     @app.cli.command("import-bercomat")
     def import_bercomat() -> None:

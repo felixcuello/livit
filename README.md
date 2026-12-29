@@ -20,8 +20,8 @@ This is the intended product, not the current implementation.
 - Image-manipulation proofs of concept live in `search_objects/poc_image_manipulation/`.
 - The Gradio detector demo lives in `search_objects/poc_detector/`.
 - MySQL is connected via Flask-SQLAlchemy and Flask-Migrate.
-- There are no catalog tables yet.
-- Steps 3–7 (catalog search, board, selection, replace, buy) are not built yet.
+- Stores, API keys, limits, the API (`/v1`) and the Livit admin (`/admin`) are built.
+- Buying is not built yet: the cart does not reach a purchase.
 - The first detection downloads the Hugging Face model and can take several minutes, especially on CPU.
 
 ## Database
@@ -51,19 +51,66 @@ make db-migrate   # autogenerate from models: make db-migrate MSG='create produc
 Add a model under `search_objects/app/models/`, then `make db-migrate MSG='...'` and `make db-upgrade`.
 `flask db migrate` diffs models against the database, like schema changes followed by `db:migrate`.
 
+## Stores, API keys and limits
+
+Every business that uses Livit is a store. Products, photos, keys, limits and usage belong to one store.
+The site at `/` is the `bercomat` store (`DEFAULT_STORE_SLUG`), and what it uses counts against that store's limits.
+
+The Livit team manages stores at `/admin`: API keys, limits per store and what each one used.
+`/admin` and `/analytics` stay closed until `SECRET_KEY` is set. To get in for the first time:
+
+```
+make db-migrate
+make admin-create EMAIL=you@example.com
+```
+
+There are two kinds of key, and each one is shown only once, when it is created:
+
+```
+lvt_pub_...  goes in the store's web page; works only from the sites listed in the store
+lvt_sec_...  goes in the store's servers; refused when it comes from a browser
+```
+
+Each store has a limit of requests per minute, requests per month and replacements per month.
+Months start on day 1 at 00:00 UTC. A replacement that fails is not counted.
+A copied public key can still be used outside a browser, so the limits are what bounds the cost.
+
+### API
+
+Send the key as `Authorization: Bearer <key>`.
+
+```
+POST /v1/visits                  start a visit: {"visit_id": "..."}
+POST /v1/detect                  form: image, threshold (optional)
+GET  /v1/products?label=espejo   products of the store for a kind of object
+POST /v1/replace                 form: image, product_uuid, label, xmin, ymin, xmax, ymax,
+                                 image_width and image_height (size of the photo the box refers to)
+```
+
+`/v1/detect` starts a visit when there is none. Send its `visit_id` in the `X-Livit-Visit` header of the
+following calls, because the combinations of products of a visit are known only that way.
+`/v1/replace` answers with a PNG image. Errors are `{"error": {"code": "...", "message": "..."}}`.
+Over a limit the status is 429, and `Retry-After` has the seconds to wait.
+
+### Tests
+
+`make test` uses a separate database, `<MYSQL_DATABASE>_test`. The detector and the image model are faked.
+
 ## Analytics
 
-`GET /analytics` shows a live dashboard and has no authentication, because this is a prototype.
+`GET /analytics` shows a live dashboard, for Livit admins only. It adds up every store.
 The page polls `GET /analytics/data` every 2 seconds, and draws the charts with Chart.js (vendored in `app/static/vendor/`).
 The timeframe is chosen on the page (15m, 1h, 2h, 1d, 1w, 1mo or a custom window) and kept in the URL.
 The same choice goes to the data endpoint as `?range=1d` or `?from=<ISO>&to=<ISO>`, and it filters every number on the page.
 
-Three tables hold the data, and every write is logged and ignored if it fails, so analytics never break the app:
+These tables hold the data, and every write is logged and ignored if it fails, so analytics never break the app:
 
 ```
-photo_submissions    one row per photo sent to /detect (source: upload or sample)
+visits               one row per anonymous use; it ties together the rows below
+product_searches     one row per product search; zero results is demand the store does not cover
+photo_submissions    one row per photo sent to detection (source: upload or sample)
 detected_objects     the labels found in uploaded photos only, never in sample photos
-object_replacements  one row per successful replacement: object type and catalog product
+object_replacements  one row per successful replacement: object type, catalog product and tokens used
 ```
 
 Detected objects of sample photos are skipped on purpose, because they always give the same objects.
@@ -83,7 +130,8 @@ The admin console is at http://localhost:9001 (log in with `S3_ROOT_USER` / `S3_
 `make db-import-bercomat` imports the products listed in `search_objects/app/data/bercomat_products.json`.
 Each entry has the detector label, the category id and the SKU of a product in the Bercomat catalog.
 The command reads the catalog's JSON API, downloads every photo of each product into the bucket, and registers them in `images`.
-Products are matched by provider and SKU (`products.external_sku`), so it is safe to re-run.
+The products belong to the `bercomat` store, which the migrations create.
+Products are matched by store and SKU (`products.external_sku`), so it is safe to re-run.
 The catalog URL can be overridden with the `BERCOMAT_BASE_URL` environment variable.
 Each entry may carry a `description` (it replaces the category name, which some products lack) and a `replace_prompt`.
 A product is looked up in its category first, then in the product detail endpoint, then in the catalog search suggestions.

@@ -13,7 +13,11 @@ def seed_products() -> int:
     Existing names are skipped (but get the provider if they have none), so it is safe to re-run.
     """
     from app.services.detector import FURNITURE_LABELS
+    from app.services.stores import default_store
 
+    store = default_store()
+    if store is None:
+        raise RuntimeError("The default store does not exist. Run the migrations first.")
     provider = Provider.query.filter_by(name=PROVIDER_NAME).first()
     if provider is None:
         provider = Provider(name=PROVIDER_NAME)
@@ -24,9 +28,9 @@ def seed_products() -> int:
     for label in FURNITURE_LABELS.values():
         for number in range(1, PRODUCTS_PER_CATEGORY + 1):
             name = f"{label} {number}"
-            product = Product.query.filter_by(name=name).first()
+            product = Product.query.filter_by(store_id=store.id, name=name).first()
             if product is None:
-                db.session.add(Product(name=name, description=label, provider=provider))
+                db.session.add(Product(store=store, name=name, description=label, provider=provider))
                 created += 1
             elif product.provider_id is None:
                 product.provider = provider

@@ -186,6 +186,7 @@ function bindImageReplacement(panel) {
       form.append("image_height", originalHeight);
       form.append("product_uuid", product.uuid);
       form.append("label", target.label);
+      form.append("visit", target.visit);
       Object.entries(target.box).forEach(([key, value]) => form.append(key, value));
       const response = await fetch("/replace", { method: "POST", body: form });
       if (!response.ok) {
@@ -246,6 +247,7 @@ function bindObjectSearch(root, panel) {
     const params = new URL(link.href).searchParams;
     const target = {
       label: params.get("q") || "",
+      visit: params.get("visit") || "",
       box: Object.fromEntries(
         ["xmin", "ymin", "xmax", "ymax"].map((key) => [key, params.get(key)]),
       ),

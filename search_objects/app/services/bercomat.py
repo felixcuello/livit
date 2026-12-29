@@ -5,9 +5,10 @@ import urllib.request
 from pathlib import Path
 
 from app.extensions import db
-from app.models import Image, Product, Provider
+from app.models import Image, Product, Provider, Store
 from app.seeds import PROVIDER_NAME
 from app.services.storage import upload_image
+from app.services.stores import default_store
 
 BASE_URL = os.environ.get("BERCOMAT_BASE_URL", "https://catalogo.familiabercomat.com").rstrip("/")
 PRODUCTS_FILE = Path(__file__).resolve().parent.parent / "data" / "bercomat_products.json"
@@ -128,20 +129,23 @@ def get_or_create_provider() -> Provider:
 
 
 def upsert_product(
+    store: Store,
     provider: Provider,
     catalog_product: dict,
     replace_prompt: str | None = None,
     description: str | None = None,
 ) -> Product:
-    """Create or update the local product that matches the catalog SKU for this provider.
+    """Create or update the local product that matches the catalog SKU in this store.
 
     The description is the given one, or else the Spanish category name, so a search by object
     type finds it. The replace_prompt is only written when given, so an existing prompt is
     never erased.
     """
-    product = Product.query.filter_by(provider_id=provider.id, external_sku=catalog_product["sku"]).first()
+    product = Product.query.filter_by(store_id=store.id, external_sku=catalog_product["sku"]).first()
     if product is None:
-        product = Product(provider=provider, external_sku=catalog_product["sku"])
+        product = Product(
+            store=store, provider=provider, external_sku=catalog_product["sku"]
+        )
         db.session.add(product)
     product.name = catalog_product["name"]
     category = catalog_product.get("category")
@@ -162,7 +166,7 @@ def import_images(product: Product, catalog_product: dict) -> tuple[int, list[st
     added = 0
     failed = []
     for photo_path in catalog_product.get("images") or []:
-        key = f"bercomat/{product.external_sku}/{photo_path.rsplit('/', 1)[-1]}"
+        key = f"{product.store.slug}/{product.external_sku}/{photo_path.rsplit('/', 1)[-1]}"
         if key in known_keys:
             continue
         try:
@@ -183,6 +187,9 @@ def import_bercomat_products() -> dict:
     SKU and photos already imported are skipped.
     """
     curated = json.loads(PRODUCTS_FILE.read_text())
+    store = default_store()
+    if store is None:
+        raise RuntimeError("The default store does not exist. Run the migrations first.")
     provider = get_or_create_provider()
     summary = {"products": 0, "images": 0, "missing_skus": [], "failed_images": []}
     for entry in curated:
@@ -191,7 +198,7 @@ def import_bercomat_products() -> dict:
             summary["missing_skus"].append(entry["sku"])
             continue
         product = upsert_product(
-            provider, catalog_product, entry.get("replace_prompt"), entry.get("description")
+            store, provider, catalog_product, entry.get("replace_prompt"), entry.get("description")
         )
         added, failed = import_images(product, catalog_product)
         db.session.commit()

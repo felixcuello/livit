@@ -42,7 +42,7 @@ def save_livit_admin(email: str, password: str) -> bool:
     email = _clean_email(email)
     user = db.session.scalar(select(User).where(User.email == email))
     if user is not None and not user.is_livit_admin:
-        raise UserDataError("Ese email ya es de un usuario de un negocio.")
+        raise UserDataError("Ese email ya es de una persona de un cliente.")
     created = user is None
     if created:
         user = User(email=email)
@@ -60,7 +60,7 @@ def create_client_user(store: Store, email: str) -> User:
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        raise UserDataError("Ya existe un usuario con ese email.") from None
+        raise UserDataError("Ya existe una persona con ese email.") from None
     return user
 
 

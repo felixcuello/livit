@@ -1,4 +1,4 @@
-// Analytics dashboard: polls /analytics/data and redraws only when the numbers change.
+// Analytics dashboard, for Livit admins and for stores: polls the data URL of the page and redraws only when the numbers change.
 (() => {
   const POLL_MS = 2000;
   const SLICE_COUNT = 10;
@@ -339,8 +339,14 @@
     return { range: range in RANGE_NAMES ? range : "1h" };
   }
 
-  function timeframeQuery() {
+  // Livit admins choose a store, or all of them. A store's own page has no selector.
+  const storeSelect = document.querySelector("[data-store-select]");
+
+  function pageQuery() {
     const params = new URLSearchParams(timeframe.range ? { range: timeframe.range } : timeframe);
+    if (storeSelect?.value) {
+      params.set("store", storeSelect.value);
+    }
     return params.toString();
   }
 
@@ -380,9 +386,13 @@
 
   function applyTimeframe(next) {
     timeframe = next;
-    history.replaceState(null, "", `?${timeframeQuery()}`);
     syncControls();
-    // Answers for the old timeframe must never be drawn over the new one.
+    reload();
+  }
+
+  function reload() {
+    history.replaceState(null, "", `?${pageQuery()}`);
+    // Answers for the old choice must never be drawn over the new one.
     if (controller) {
       controller.abort();
       controller = null;
@@ -390,6 +400,8 @@
     lastBody = null;
     poll();
   }
+
+  storeSelect?.addEventListener("change", reload);
 
   rangeButtons.forEach((button) => {
     button.addEventListener("click", () => {
@@ -441,10 +453,15 @@
       const mine = new AbortController();
       controller = mine;
       try {
-        const response = await fetch(`/analytics/data?${timeframeQuery()}`, {
+        const response = await fetch(`${document.body.dataset.url}?${pageQuery()}`, {
           cache: "no-store",
           signal: mine.signal,
         });
+        // The session ended or the store lost the service: the page itself says where to go.
+        if (response.redirected) {
+          location.reload();
+          return;
+        }
         if (!response.ok) {
           const failure = response.status === 400 ? await response.json().catch(() => ({})) : {};
           if (failure.error) {

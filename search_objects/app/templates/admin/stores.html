@@ -1,18 +1,18 @@
 {% extends "panel_base.html" %}
 {% from "panel_macros.html" import meter, status_tag %}
-{% block title %}Negocios{% endblock %}
+{% block title %}Clientes{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Negocios</h1>
+    <h1>Clientes</h1>
     <p class="muted">Uso del mes en curso (UTC)</p>
   </div>
-  <a class="button primary" href="{{ url_for('admin.new_store') }}">Nuevo negocio</a>
+  <a class="button primary" href="{{ url_for('admin.new_store') }}">Nuevo cliente</a>
 </div>
 {% if stores %}
 <div class="card table-card">
   <table>
-    <thead><tr><th>Negocio</th><th>Estado</th><th>Solicitudes</th><th>Reemplazos</th><th class="number">Costo de imágenes</th></tr></thead>
+    <thead><tr><th>Cliente</th><th>Estado</th><th>Solicitudes</th><th>Reemplazos</th><th class="number">Costo de imágenes</th></tr></thead>
     <tbody>
       {% for store in stores %}
       <tr>
@@ -27,6 +27,6 @@
   </table>
 </div>
 {% else %}
-<p class="card">Todavía no hay negocios.</p>
+<p class="card">Todavía no hay clientes.</p>
 {% endif %}
 {% endblock %}

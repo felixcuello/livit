@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.extensions import db
@@ -43,6 +43,8 @@ class Store(UuidMixin, TimestampMixin, db.Model):
     replacements_per_month: Mapped[int] = mapped_column(
         Integer, nullable=False, default=DEFAULT_REPLACEMENTS_PER_MONTH
     )
+    # Paid service: lets the users of the store see their own analytics.
+    analytics_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     api_keys = relationship("ApiKey", back_populates="store", order_by="ApiKey.id")
     users = relationship("User", back_populates="store", order_by="User.email")

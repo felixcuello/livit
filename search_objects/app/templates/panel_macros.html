@@ -22,6 +22,9 @@
     <label>Solicitudes por mes <input name="requests_per_month" type="number" min="0" required value="{{ form.requests_per_month }}"></label>
     <label>Reemplazos por mes <input name="replacements_per_month" type="number" min="0" required value="{{ form.replacements_per_month }}"></label>
   </div>
+  <label class="check"><input type="checkbox" name="analytics_enabled" value="1"{{ ' checked' if form.analytics_enabled }}>
+    <span>Analytics para el cliente <small>Servicio pago. El cliente ve los analytics de sus usuarios finales.</small></span>
+  </label>
 {% endmacro %}
 
 {% macro new_key_box(new_key) %}

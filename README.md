@@ -53,14 +53,22 @@ Add a model under `search_objects/app/models/`, then `make db-migrate MSG='...'`
 
 ## Stores, API keys and limits
 
-Every business that uses Livit is a store. Products, photos, keys, limits and usage belong to one store.
+The words of the product, and their names in the code:
+
+```
+livit admin     someone from Livit            User without a store
+cliente         a business that hires Livit   Store
+usuario final   a customer of a cliente       Visit (anonymous)
+```
+
+Products, photos, keys, limits and usage belong to one store.
 The site at `/` is the `bercomat` store (`DEFAULT_STORE_SLUG`), and what it uses counts against that store's limits.
 
 Everyone logs in at `/login`, and there are two roles:
 
 ```
-Livit admin   /admin   every store: usage, cost, limits, sites, users and API keys
-client        /panel   only their store: usage and API keys; limits are read only
+Livit admin   /admin   every store: usage, cost, limits, sites, users, API keys and analytics
+client        /panel   only their store: usage and API keys; limits are read only; analytics if they pay for it
 ```
 
 A Livit admin adds the users of a store, and gives each one a link to choose a password.
@@ -112,8 +120,10 @@ Over a limit the status is 429, and `Retry-After` has the seconds to wait.
 
 ## Analytics
 
-`GET /analytics` shows a live dashboard, for Livit admins only. It adds up every store.
-The page polls `GET /analytics/data` every 2 seconds, and draws the charts with Chart.js (vendored in `app/static/vendor/`).
+`GET /analytics` shows a live dashboard, for Livit admins only. It adds up every store, or shows one with `?store=<uuid>`.
+`GET /panel/analytics` is the same page for the users of a store, with only its data.
+It is a paid service: a Livit admin turns it on in the settings of the store, and it starts turned off.
+Each page polls its own data endpoint (the same path plus `/data`) every 2 seconds, and draws the charts with Chart.js (vendored in `app/static/vendor/`).
 The timeframe is chosen on the page (15m, 1h, 2h, 1d, 1w, 1mo or a custom window) and kept in the URL.
 The same choice goes to the data endpoint as `?range=1d` or `?from=<ISO>&to=<ISO>`, and it filters every number on the page.
 

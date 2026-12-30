@@ -1,9 +1,10 @@
 """What the login, the Livit admin and the client panel share."""
 
-from flask import Blueprint, abort, request
+from flask import Blueprint, abort, jsonify, request
 
 from app.models import Store, User
 from app.models.store import KEY_KINDS, KEY_SLOTS
+from app.services.analytics import InvalidTimeframeError, build_snapshot, resolve_window
 from app.services.auth import check_csrf, csrf_token, require_secret_key
 from app.services.stores import issue_api_key, revoke_api_key
 from app.services.usage import daily_totals, month_totals
@@ -33,6 +34,23 @@ def usage_context(store: Store) -> dict:
         "month": month_totals([store.id])[store.id],
         "days": daily_totals(store.id, USAGE_DAYS),
     }
+
+
+def analytics_answer(store: Store | None):
+    """Answer the numbers of the analytics page as JSON, for one store or for all of them.
+
+    The timeframe is a preset (?range=1d) or a custom window (?from=...&to=..., ISO 8601).
+    Never cached, so the page stays live.
+    """
+    try:
+        window = resolve_window(
+            request.args.get("range"), request.args.get("from"), request.args.get("to")
+        )
+    except InvalidTimeframeError as error:
+        return jsonify({"error": str(error)}), 400
+    response = jsonify(build_snapshot(*window, store_id=store.id if store else None))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _requested_slot() -> tuple[str, str]:

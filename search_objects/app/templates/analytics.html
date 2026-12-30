@@ -3,18 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Analytics · Probalo en tu ambiente</title>
+  <title>Analytics · Livit</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{{ url_for('static', filename='analytics.css') }}">
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </head>
-<body>
+<body data-url="{{ data_url }}">
   <header class="topbar">
     <div>
       <h1>Analytics</h1>
-      <p class="subtitle">Probalo en tu ambiente · uso en vivo</p>
+      <p class="subtitle"><a href="{{ back_url }}">Volver al panel</a>{% if not stores %} · {{ selected.name }}{% endif %}</p>
     </div>
     <div class="topbar-controls">
+      {% if stores %}
+      <select class="topbar-select" aria-label="Cliente" data-store-select>
+        <option value="">Todos los clientes</option>
+        {% for store in stores %}<option value="{{ store.uuid }}"{{ ' selected' if store == selected }}>{{ store.name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
       <div class="timeframe" role="group" aria-label="Rango de tiempo" data-timeframe>
         <button type="button" data-range="15m">15m</button>
         <button type="button" data-range="1h">1h</button>
@@ -75,7 +82,7 @@
       <article class="card">
         <header class="card-head">
           <h2>Objetos detectados</h2>
-          <p>Lo que podríamos venderle al cliente. Solo fotos subidas.</p>
+          <p>Lo que se le podría vender al usuario final. Solo fotos subidas.</p>
         </header>
         <div class="chart-box"><canvas data-chart="detected" role="img" aria-label="Objetos detectados más frecuentes"></canvas></div>
         <p class="empty" data-empty="detected" hidden>No hay fotos subidas con objetos detectados en este período.</p>
@@ -83,7 +90,7 @@
       <article class="card">
         <header class="card-head">
           <h2>Objetos reemplazados</h2>
-          <p>Qué quiere cambiar el cliente. Incluye fotos de ejemplo.</p>
+          <p>Qué quiere cambiar el usuario final. Incluye fotos de ejemplo.</p>
         </header>
         <div class="chart-box"><canvas data-chart="replaced" role="img" aria-label="Tipos de objeto reemplazados más frecuentes"></canvas></div>
         <p class="empty" data-empty="replaced" hidden>No hay reemplazos en este período.</p>

@@ -50,13 +50,14 @@ def _read_store_form(store: Store) -> None:
     """Copy the form into the store, or raise StoreDataError."""
     name = request.form.get("name", "").strip()
     if not name or len(name) > 255:
-        raise StoreDataError("Falta el nombre del negocio, o es demasiado largo.")
+        raise StoreDataError("Falta el nombre del cliente, o es demasiado largo.")
     origins = parse_origins(request.form.get("allowed_origins", ""))
     limits = {field: request.form.get(field, type=int) for field in LIMIT_FIELDS}
     if any(limit is None or not 0 <= limit <= MAX_LIMIT for limit in limits.values()):
         raise StoreDataError("Los límites tienen que ser números enteros, desde 0.")
     store.name = name
     store.allowed_origins = origins
+    store.analytics_enabled = "analytics_enabled" in request.form
     for field, limit in limits.items():
         setattr(store, field, limit)
 
@@ -75,9 +76,9 @@ def new_store():
         flash(str(error), "error")
     except IntegrityError:
         db.session.rollback()
-        flash("Ya existe un negocio con ese identificador.", "error")
+        flash("Ya existe un cliente con ese identificador.", "error")
     else:
-        flash("Negocio creado. Ahora creale un usuario para que genere sus API keys.", "ok")
+        flash("Cliente creado. Ahora dale acceso a una persona para que genere las API keys.", "ok")
         return redirect(url_for("admin.store_detail", uuid=store.uuid))
     return render_template("admin/new_store.html", form=request.form), 400
 
@@ -93,6 +94,7 @@ def _render_store(store: Store, form=None, new_key=None, password_link=None, sta
     form = form or {
         "name": store.name,
         "allowed_origins": "\n".join(store.allowed_origins),
+        "analytics_enabled": store.analytics_enabled,
         **{field: getattr(store, field) for field in LIMIT_FIELDS},
     }
     page = render_template(
@@ -139,7 +141,7 @@ def change_status(uuid):
         abort(400)
     store.status = status
     db.session.commit()
-    flash("Negocio activado." if store.is_active else "Negocio suspendido: sus keys dejaron de funcionar.", "ok")
+    flash("Cliente activado." if store.is_active else "Cliente suspendido: sus keys dejaron de funcionar.", "ok")
     return redirect(url_for("admin.store_detail", uuid=uuid))
 
 

@@ -15,10 +15,11 @@
     {% block nav %}
     <nav>
       {% if g.user.is_livit_admin %}
-      <a href="{{ url_for('admin.stores') }}">Negocios</a>
+      <a href="{{ url_for('admin.stores') }}">Clientes</a>
       <a href="{{ url_for('main.analytics') }}">Analytics</a>
       {% else %}
       <span class="muted">{{ g.user.email }}</span>
+      {% if g.user.store.analytics_enabled %}<a href="{{ url_for('panel.analytics') }}">Analytics</a>{% endif %}
       {% endif %}
       <form method="post" action="{{ url_for('auth.logout') }}">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}">

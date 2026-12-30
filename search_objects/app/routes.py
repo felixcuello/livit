@@ -2,17 +2,13 @@ import mimetypes
 import re
 
 from botocore.exceptions import BotoCoreError, ClientError
-from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request
+from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, url_for
+from sqlalchemy import select
 
+from app.extensions import db
 from app.models import Store
-from app.services.analytics import (
-    InvalidTimeframeError,
-    build_snapshot,
-    find_visit,
-    record_product_search,
-    resolve_window,
-    start_visit,
-)
+from app.panel_common import analytics_answer
+from app.services.analytics import find_visit, record_product_search, start_visit
 from app.services.auth import require_livit_admin
 from app.services.catalog import find_product, product_to_dict, search_products
 from app.services.detector import InvalidImageError, clamp_threshold, load_image
@@ -197,29 +193,34 @@ def object_search():
     return jsonify({"query": query, "box": box, "results": results})
 
 
+def _requested_store() -> Store | None:
+    """Return the store chosen in the analytics page, or None for all of them."""
+    uuid = request.args.get("store")
+    if not uuid:
+        return None
+    store = db.session.scalar(select(Store).where(Store.uuid == uuid))
+    if store is None:
+        abort(404)
+    return store
+
+
 @bp.get("/analytics")
 @require_livit_admin
 def analytics():
-    """Live usage dashboard; the page polls /analytics/data for its numbers."""
-    return render_template("analytics.html")
+    """Live usage dashboard of one store or all; the page polls /analytics/data for its numbers."""
+    return render_template(
+        "analytics.html",
+        selected=_requested_store(),
+        stores=db.session.scalars(select(Store).order_by(Store.name, Store.id)).all(),
+        data_url=url_for("main.analytics_data"),
+        back_url=url_for("admin.stores"),
+    )
 
 
 @bp.get("/analytics/data")
 @require_livit_admin
 def analytics_data():
-    """Return the analytics numbers of a timeframe as JSON; never cached so the page stays live.
-
-    The timeframe is a preset (?range=1d) or a custom window (?from=...&to=..., ISO 8601).
-    """
-    try:
-        window = resolve_window(
-            request.args.get("range"), request.args.get("from"), request.args.get("to")
-        )
-    except InvalidTimeframeError as error:
-        return jsonify({"error": str(error)}), 400
-    response = jsonify(build_snapshot(*window))
-    response.headers["Cache-Control"] = "no-store"
-    return response
+    return analytics_answer(_requested_store())
 
 
 @bp.get("/media/<path:key>")

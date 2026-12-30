@@ -3,8 +3,8 @@ import re
 import pytest
 
 from app.extensions import db
-from app.models import AdminUser, ApiKey, ObjectReplacement, Store
-from app.services.admin_auth import MAX_FAILED_LOGINS, save_admin
+from app.models import ApiKey, ObjectReplacement, Store, User
+from app.services.auth import MAX_FAILED_LOGINS, save_livit_admin
 from app.services.stores import StoreDataError, parse_origins
 from tests.conftest import ADMIN, csrf_from
 
@@ -14,15 +14,15 @@ STORE_FORM = {
 }
 
 
-@pytest.mark.parametrize("path", ["/admin/", "/admin/stores/new", "/analytics", "/analytics/data"])
+@pytest.mark.parametrize("path", ["/admin/", "/admin/stores/new", "/panel/", "/analytics", "/analytics/data"])
 def test_pages_need_a_login(client, path):
     response = client.get(path)
-    assert (response.status_code, response.location) == (302, "/admin/login")
+    assert (response.status_code, response.location) == (302, "/login")
 
 
 def test_closed_without_secret_key(app, client, monkeypatch):
     monkeypatch.setitem(app.config, "SECRET_KEY", None)
-    assert client.get("/admin/login").status_code == 503
+    assert client.get("/login").status_code == 503
     assert client.get("/analytics").status_code == 503
 
 
@@ -37,17 +37,17 @@ def test_posts_need_the_form_token(admin_client):
 
 
 def test_login_locks_after_many_failures(client):
-    save_admin(*ADMIN)
-    token = csrf_from(client.get("/admin/login"))
+    save_livit_admin(*ADMIN)
+    token = csrf_from(client.get("/login"))
     form = {"csrf": token, "email": ADMIN[0], "password": "incorrecta"}
     for _ in range(MAX_FAILED_LOGINS):
-        assert client.post("/admin/login", data=form).status_code == 401
-    assert client.post("/admin/login", data={**form, "password": ADMIN[1]}).status_code == 401
-    assert db.session.query(AdminUser).one().locked_until is not None
+        assert client.post("/login", data=form).status_code == 401
+    assert client.post("/login", data={**form, "password": ADMIN[1]}).status_code == 401
+    assert db.session.query(User).one().locked_until is not None
 
 
 def test_changing_the_password_closes_sessions(admin_client):
-    save_admin(ADMIN[0], "otra-clave-de-prueba")
+    save_livit_admin(ADMIN[0], "otra-clave-de-prueba")
     assert admin_client.get("/admin/").status_code == 302
 
 
@@ -59,11 +59,12 @@ def test_store_and_key_life_cycle(admin_client):
     assert (store.allowed_origins, store.replacements_per_month) == (["https://casa.test"], 7)
     base = f"/admin/stores/{store.uuid}"
 
-    page = admin_client.post(f"{base}/keys", data={**token, "name": "Servidor", "kind": "secret"})
+    page = admin_client.post(f"{base}/keys", data={**token, "kind": "secret", "slot": "primary"})
     key = re.search(r"lvt_sec_[\w-]{40,}", page.text).group()
     assert key not in admin_client.get(base).text
     api_key = db.session.query(ApiKey).one()
     assert key not in (api_key.key_hash, api_key.hint)
+    assert api_key.issued_by == ADMIN[0]
 
     headers = {"Authorization": f"Bearer {key}"}
     assert admin_client.get("/v1/products?label=x", headers=headers).status_code == 200
@@ -72,7 +73,7 @@ def test_store_and_key_life_cycle(admin_client):
     admin_client.post(f"{base}/status", data={**token, "status": "suspended"})
     assert admin_client.get("/v1/products?label=x", headers=headers).status_code == 403
     admin_client.post(f"{base}/status", data={**token, "status": "active"})
-    admin_client.post(f"{base}/keys/{api_key.uuid}/revoke", data=token)
+    admin_client.post(f"{base}/keys/revoke", data={**token, "kind": "secret", "slot": "primary"})
     assert admin_client.get("/v1/products?label=x", headers=headers).status_code == 401
 
     page = admin_client.post(base, data={**STORE_FORM, **token, "requests_per_month": "-1"})

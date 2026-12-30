@@ -64,21 +64,43 @@ def _hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def create_api_key(store: Store, name: str, kind: str) -> tuple[ApiKey, str]:
-    """Create a key and return it with its text, which cannot be recovered later."""
-    text = KEY_PREFIXES[kind] + secrets.token_urlsafe(32)
-    api_key = ApiKey(
-        store=store, name=name, kind=kind, key_hash=_hash_key(text), hint=text[:HINT_LENGTH]
+def _locked_slot(store: Store, kind: str, slot: str) -> ApiKey | None:
+    # The store row is locked first, so two people cannot fill the same slot at the same time.
+    db.session.execute(select(Store.id).where(Store.id == store.id).with_for_update())
+    return db.session.scalar(
+        select(ApiKey)
+        .where(ApiKey.store_id == store.id, ApiKey.kind == kind, ApiKey.slot == slot)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    db.session.add(api_key)
+
+
+def issue_api_key(store: Store, kind: str, slot: str, issued_by: str | None = None) -> str:
+    """Put a new key in a slot and return its text, which cannot be recovered later.
+
+    The key that was in the slot stops working at once; the other slot is not touched.
+    """
+    api_key = _locked_slot(store, kind, slot)
+    if api_key is None:
+        api_key = ApiKey(store_id=store.id, kind=kind, slot=slot)
+        db.session.add(api_key)
+    text = KEY_PREFIXES[kind] + secrets.token_urlsafe(32)
+    api_key.key_hash = _hash_key(text)
+    api_key.hint = text[:HINT_LENGTH]
+    api_key.issued_at = utc_now()
+    api_key.issued_by = issued_by
+    api_key.last_used_at = None
+    api_key.revoked_at = None
     db.session.commit()
-    return api_key, text
+    return text
 
 
-def revoke_api_key(api_key: ApiKey) -> None:
-    if api_key.revoked_at is None:
+def revoke_api_key(store: Store, kind: str, slot: str) -> None:
+    """Make the key of a slot stop working, leaving the slot empty."""
+    api_key = _locked_slot(store, kind, slot)
+    if api_key is not None and api_key.revoked_at is None:
         api_key.revoked_at = utc_now()
-        db.session.commit()
+    db.session.commit()
 
 
 def find_api_key(text: str) -> ApiKey | None:

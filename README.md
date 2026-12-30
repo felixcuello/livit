@@ -20,7 +20,7 @@ This is the intended product, not the current implementation.
 - Image-manipulation proofs of concept live in `search_objects/poc_image_manipulation/`.
 - The Gradio detector demo lives in `search_objects/poc_detector/`.
 - MySQL is connected via Flask-SQLAlchemy and Flask-Migrate.
-- Stores, API keys, limits, the API (`/v1`) and the Livit admin (`/admin`) are built.
+- Stores, API keys, limits, the API (`/v1`), the Livit admin (`/admin`) and the client panel (`/panel`) are built.
 - Buying is not built yet: the cart does not reach a purchase.
 - The first detection downloads the Hugging Face model and can take several minutes, especially on CPU.
 
@@ -56,8 +56,16 @@ Add a model under `search_objects/app/models/`, then `make db-migrate MSG='...'`
 Every business that uses Livit is a store. Products, photos, keys, limits and usage belong to one store.
 The site at `/` is the `bercomat` store (`DEFAULT_STORE_SLUG`), and what it uses counts against that store's limits.
 
-The Livit team manages stores at `/admin`: API keys, limits per store and what each one used.
-`/admin` and `/analytics` stay closed until `SECRET_KEY` is set. To get in for the first time:
+Everyone logs in at `/login`, and there are two roles:
+
+```
+Livit admin   /admin   every store: usage, cost, limits, sites, users and API keys
+client        /panel   only their store: usage and API keys; limits are read only
+```
+
+A Livit admin adds the users of a store, and gives each one a link to choose a password.
+The link works once and expires in 7 days. The app sends no emails.
+These pages and `/analytics` stay closed until `SECRET_KEY` is set. To create the first Livit admin:
 
 ```
 make db-migrate
@@ -70,6 +78,10 @@ There are two kinds of key, and each one is shown only once, when it is created:
 lvt_pub_...  goes in the store's web page; works only from the sites listed in the store
 lvt_sec_...  goes in the store's servers; refused when it comes from a browser
 ```
+
+Each kind has two slots, primary and secondary, and both work at the same time.
+To rotate without an outage, move the system to the secondary key, replace the primary, and move back.
+A replaced key stops working at once.
 
 Each store has a limit of requests per minute, requests per month and replacements per month.
 Months start on day 1 at 00:00 UTC. A replacement that fails is not counted.

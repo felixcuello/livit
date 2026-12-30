@@ -13,9 +13,9 @@ from app import create_app
 from app.extensions import db
 from app.models import Image, Product, Store
 from app.services import tryon
-from app.services.admin_auth import save_admin
+from app.services.auth import create_client_user, save_livit_admin, set_password
 from app.services.replacement import ReplacementResult
-from app.services.stores import create_api_key
+from app.services.stores import issue_api_key
 
 ADMIN = ("admin@livit.test", "una-clave-de-prueba")
 
@@ -61,7 +61,7 @@ def client(app):
 
 @pytest.fixture
 def make_store():
-    """Create a store with one mirror, a public key and a secret key."""
+    """Create a store with one mirror, a primary public key and a primary secret key."""
 
     def make(slug, **fields):
         store = Store(name=slug.title(), slug=slug, allowed_origins=[f"https://{slug}.test"], **fields)
@@ -72,8 +72,8 @@ def make_store():
         db.session.add_all([store, product])
         db.session.commit()
         store.product_uuid = product.uuid
-        store.public_key = create_api_key(store, "web", "public")[1]
-        store.secret_key = create_api_key(store, "server", "secret")[1]
+        store.public_key = issue_api_key(store, "public", "primary")
+        store.secret_key = issue_api_key(store, "secret", "primary")
         return store
 
     return make
@@ -111,13 +111,29 @@ def csrf_from(response) -> str:
     return re.search(r'name="csrf" value="([^"]+)"', response.text).group(1)
 
 
-@pytest.fixture
-def admin_client(client):
-    save_admin(*ADMIN)
-    token = csrf_from(client.get("/admin/login"))
-    response = client.post(
-        "/admin/login", data={"csrf": token, "email": ADMIN[0], "password": ADMIN[1]}
-    )
+def log_in(client, email, password):
+    """Log in and leave the form token of the session in client.csrf."""
+    token = csrf_from(client.get("/login"))
+    response = client.post("/login", data={"csrf": token, "email": email, "password": password})
     assert response.status_code == 302
-    client.csrf = csrf_from(client.get("/admin/"))
+    client.csrf = csrf_from(client.get(response.location))
     return client
+
+
+@pytest.fixture
+def admin_client(app):
+    save_livit_admin(*ADMIN)
+    return log_in(app.test_client(), *ADMIN)
+
+
+@pytest.fixture
+def client_of(app):
+    """Return a browser logged in as a new user of the given store."""
+
+    def make(store):
+        user = create_client_user(store, f"user@{store.slug}.test")
+        set_password(user, ADMIN[1])
+        db.session.commit()
+        return log_in(app.test_client(), user.email, ADMIN[1])
+
+    return make

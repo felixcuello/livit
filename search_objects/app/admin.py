@@ -1,41 +1,32 @@
-"""Livit admin (/admin): stores, API keys, limits and usage."""
+"""Livit admin (/admin): every store, with its limits, usage, users and API keys."""
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import ApiKey, Product, Store
+from app.models import Product, Store, User
 from app.models.store import (
     DEFAULT_REPLACEMENTS_PER_MONTH,
     DEFAULT_REQUESTS_PER_MINUTE,
     DEFAULT_REQUESTS_PER_MONTH,
-    KEY_PUBLIC,
-    KEY_SECRET,
     STORE_ACTIVE,
     STORE_SUSPENDED,
 )
-from app.services.admin_auth import (
-    check_csrf,
-    csrf_token,
-    current_admin,
-    log_in,
-    require_admin,
-    require_secret_key,
+from app.panel_common import issue_requested_key, protect, revoke_requested_key, usage_context
+from app.services.auth import (
+    UserDataError,
+    create_client_user,
+    password_link_token,
+    require_livit_admin,
 )
 from app.services.costs import month_image_costs
-from app.services.stores import (
-    StoreDataError,
-    create_api_key,
-    parse_origins,
-    revoke_api_key,
-    validate_slug,
-)
-from app.services.usage import daily_totals, month_totals
+from app.services.stores import StoreDataError, parse_origins, validate_slug
+from app.services.usage import month_totals
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
+protect(bp)
 
-USAGE_DAYS = 14
 MAX_LIMIT = 100_000_000
 LIMIT_FIELDS = {
     "requests_per_minute": DEFAULT_REQUESTS_PER_MINUTE,
@@ -44,56 +35,8 @@ LIMIT_FIELDS = {
 }
 
 
-@bp.before_request
-def protect_forms():
-    require_secret_key()
-    if request.method == "POST":
-        check_csrf()
-
-
-@bp.after_request
-def protect_pages(response):
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Frame-Options"] = "DENY"
-    return response
-
-
-@bp.context_processor
-def inject_helpers():
-    return {"csrf_token": csrf_token}
-
-
-@bp.app_template_filter("thousands")
-def thousands(value: int) -> str:
-    return f"{value:,}".replace(",", ".")
-
-
-@bp.app_template_filter("usd")
-def usd(value: float | None) -> str:
-    return "Sin datos" if value is None else f"USD {value:.2f}".replace(".", ",")
-
-
-@bp.route("/login", methods=["GET", "POST"])
-def login():
-    if current_admin():
-        return redirect(url_for("admin.stores"))
-    if request.method == "GET":
-        return render_template("admin/login.html", email="")
-    email = request.form.get("email", "")
-    if log_in(email, request.form.get("password", "")):
-        return redirect(url_for("admin.stores"))
-    flash("El email o la contraseña no son correctos. Tras varios intentos hay que esperar 15 minutos.", "error")
-    return render_template("admin/login.html", email=email), 401
-
-
-@bp.post("/logout")
-def logout():
-    session.clear()
-    return redirect(url_for("admin.login"))
-
-
 @bp.get("/")
-@require_admin
+@require_livit_admin
 def stores():
     """List every store with what it used this month."""
     all_stores = list(db.session.scalars(select(Store).order_by(Store.name, Store.id)))
@@ -119,7 +62,7 @@ def _read_store_form(store: Store) -> None:
 
 
 @bp.route("/stores/new", methods=["GET", "POST"])
-@require_admin
+@require_livit_admin
 def new_store():
     if request.method == "GET":
         return render_template("admin/new_store.html", form=LIMIT_FIELDS)
@@ -134,7 +77,7 @@ def new_store():
         db.session.rollback()
         flash("Ya existe un negocio con ese identificador.", "error")
     else:
-        flash("Negocio creado. Ahora creale una API key.", "ok")
+        flash("Negocio creado. Ahora creale un usuario para que genere sus API keys.", "ok")
         return redirect(url_for("admin.store_detail", uuid=store.uuid))
     return render_template("admin/new_store.html", form=request.form), 400
 
@@ -146,7 +89,7 @@ def _store_or_404(uuid: str) -> Store:
     return store
 
 
-def _render_store(store: Store, form=None, new_key: str | None = None, status: int = 200):
+def _render_store(store: Store, form=None, new_key=None, password_link=None, status: int = 200):
     form = form or {
         "name": store.name,
         "allowed_origins": "\n".join(store.allowed_origins),
@@ -157,24 +100,24 @@ def _render_store(store: Store, form=None, new_key: str | None = None, status: i
         store=store,
         form=form,
         new_key=new_key,
-        month=month_totals([store.id])[store.id],
         cost=month_image_costs([store.id])[store.id],
-        days=daily_totals(store.id, USAGE_DAYS),
         product_count=db.session.scalar(
             select(func.count(Product.id)).where(Product.store_id == store.id)
         ),
+        password_link=password_link,
+        **usage_context(store),
     )
     return page, status
 
 
 @bp.get("/stores/<uuid>")
-@require_admin
+@require_livit_admin
 def store_detail(uuid):
     return _render_store(_store_or_404(uuid))
 
 
 @bp.post("/stores/<uuid>")
-@require_admin
+@require_livit_admin
 def update_store(uuid):
     store = _store_or_404(uuid)
     try:
@@ -188,7 +131,7 @@ def update_store(uuid):
 
 
 @bp.post("/stores/<uuid>/status")
-@require_admin
+@require_livit_admin
 def change_status(uuid):
     store = _store_or_404(uuid)
     status = request.form.get("status")
@@ -201,28 +144,62 @@ def change_status(uuid):
 
 
 @bp.post("/stores/<uuid>/keys")
-@require_admin
-def create_key(uuid):
+@require_livit_admin
+def issue_key(uuid):
     """Create a key and show it in this answer only; it is never stored as text."""
     store = _store_or_404(uuid)
-    name = request.form.get("name", "").strip()
-    kind = request.form.get("kind")
-    if not name or len(name) > 128 or kind not in (KEY_PUBLIC, KEY_SECRET):
-        flash("Falta el nombre de la key o su tipo.", "error")
-        return _render_store(store, status=400)
-    _, text = create_api_key(store, name, kind)
-    return _render_store(store, new_key=text)
+    return _render_store(store, new_key=issue_requested_key(store, g.user))
 
 
-@bp.post("/stores/<uuid>/keys/<key_uuid>/revoke")
-@require_admin
-def revoke_key(uuid, key_uuid):
+@bp.post("/stores/<uuid>/keys/revoke")
+@require_livit_admin
+def revoke_key(uuid):
+    revoke_requested_key(_store_or_404(uuid))
+    flash("La key dejó de funcionar.", "ok")
+    return redirect(url_for("admin.store_detail", uuid=uuid))
+
+
+def _password_link(user: User) -> dict:
+    base = current_app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")
+    path = url_for("auth.choose_password", token=password_link_token(user))
+    return {"email": user.email, "url": f"{base}{path}"}
+
+
+@bp.post("/stores/<uuid>/users")
+@require_livit_admin
+def create_user(uuid):
     store = _store_or_404(uuid)
-    api_key = db.session.scalar(
-        select(ApiKey).where(ApiKey.store_id == store.id, ApiKey.uuid == key_uuid)
+    try:
+        user = create_client_user(store, request.form.get("email", ""))
+    except UserDataError as error:
+        flash(str(error), "error")
+        return _render_store(store, status=400)
+    return _render_store(store, password_link=_password_link(user))
+
+
+def _user_or_404(uuid: str, user_uuid: str) -> User:
+    user = db.session.scalar(
+        select(User).join(Store, Store.id == User.store_id).where(Store.uuid == uuid, User.uuid == user_uuid)
     )
-    if api_key is None:
+    if user is None:
         abort(404)
-    revoke_api_key(api_key)
-    flash(f"La key \"{api_key.name}\" fue revocada.", "ok")
+    return user
+
+
+@bp.post("/stores/<uuid>/users/<user_uuid>/link")
+@require_livit_admin
+def new_password_link(uuid, user_uuid):
+    """Show a new link to choose the password, for a user who lost it or never set it."""
+    user = _user_or_404(uuid, user_uuid)
+    return _render_store(user.store, password_link=_password_link(user))
+
+
+@bp.post("/stores/<uuid>/users/<user_uuid>/delete")
+@require_livit_admin
+def delete_user(uuid, user_uuid):
+    user = _user_or_404(uuid, user_uuid)
+    email = user.email
+    db.session.delete(user)
+    db.session.commit()
+    flash(f"{email} ya no puede entrar.", "ok")
     return redirect(url_for("admin.store_detail", uuid=uuid))

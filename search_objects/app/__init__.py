@@ -7,8 +7,11 @@ from sqlalchemy import text
 from app.admin import bp as admin_bp
 from app.api import api_error
 from app.api import bp as api_bp
+from app.client_panel import bp as client_panel_bp
 from app.config import Config
 from app.extensions import db, migrate
+from app.login import bp as login_bp
+from app.panel_common import register_helpers
 from app.routes import bp
 from app.services.samples import SAMPLES
 
@@ -22,7 +25,10 @@ def create_app(overrides: dict | None = None) -> Flask:
     importlib.import_module("app.models")
     app.register_blueprint(bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(login_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(client_panel_bp)
+    register_helpers(app)
     _register_cli(app)
 
     @app.context_processor
@@ -72,11 +78,11 @@ def _register_cli(app: Flask) -> None:
     @click.password_option(prompt="Password")
     def create_admin(email: str, password: str) -> None:
         """Create a Livit admin, or change the password of an existing one."""
-        from app.services.admin_auth import AdminDataError, save_admin
+        from app.services.auth import UserDataError, save_livit_admin
 
         try:
-            created = save_admin(email, password)
-        except AdminDataError as error:
+            created = save_livit_admin(email, password)
+        except UserDataError as error:
             raise click.ClickException(str(error)) from error
         print("admin created" if created else "password changed")
 

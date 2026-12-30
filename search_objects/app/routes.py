@@ -5,7 +5,6 @@ from botocore.exceptions import BotoCoreError, ClientError
 from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request
 
 from app.models import Store
-from app.services.admin_auth import require_admin
 from app.services.analytics import (
     InvalidTimeframeError,
     build_snapshot,
@@ -14,6 +13,7 @@ from app.services.analytics import (
     resolve_window,
     start_visit,
 )
+from app.services.auth import require_livit_admin
 from app.services.catalog import find_product, product_to_dict, search_products
 from app.services.detector import InvalidImageError, clamp_threshold, load_image
 from app.services.overlay import (
@@ -198,14 +198,14 @@ def object_search():
 
 
 @bp.get("/analytics")
-@require_admin
+@require_livit_admin
 def analytics():
     """Live usage dashboard; the page polls /analytics/data for its numbers."""
     return render_template("analytics.html")
 
 
 @bp.get("/analytics/data")
-@require_admin
+@require_livit_admin
 def analytics_data():
     """Return the analytics numbers of a timeframe as JSON; never cached so the page stays live.
 

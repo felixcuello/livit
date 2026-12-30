@@ -1,5 +1,5 @@
-{% extends "admin/base.html" %}
-{% from "admin/_macros.html" import meter, status_tag, settings_fields %}
+{% extends "panel_base.html" %}
+{% from "panel_macros.html" import meter, status_tag, settings_fields, new_key_box, keys_card, days_card %}
 {% block title %}{{ store.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -14,11 +14,12 @@
   </form>
 </div>
 
-{% if new_key %}
+{{ new_key_box(new_key) }}
+{% if password_link %}
 <section class="card key-reveal" role="status">
-  <h2>Copiá la key ahora</h2>
-  <p>No se vuelve a mostrar. Si se pierde, hay que crear otra.</p>
-  <input class="mono" readonly value="{{ new_key }}" aria-label="API key nueva" onfocus="this.select()">
+  <h2>Enviale este enlace a {{ password_link.email }}</h2>
+  <p>Con él elige su contraseña. Sirve una sola vez y vence en 7 días.</p>
+  <input class="mono" readonly value="{{ password_link.url }}" aria-label="Enlace para elegir la contraseña" onfocus="this.select()">
 </section>
 {% endif %}
 
@@ -29,43 +30,33 @@
 </section>
 
 <section class="card">
-  <h2>API keys</h2>
-  {% if store.api_keys %}
-  <div class="scroll"><table>
-    <thead><tr><th>Nombre</th><th>Tipo</th><th>Key</th><th>Último uso (UTC)</th><th></th></tr></thead>
-    <tbody>
-      {% for key in store.api_keys %}
-      <tr class="{{ 'is-revoked' if key.revoked_at }}">
-        <td class="strong">{{ key.name }}</td>
-        <td>{{ 'Pública' if key.kind == 'public' else 'Secreta' }}</td>
-        <td class="mono">{{ key.hint }}…</td>
-        <td>{{ key.last_used_at.strftime('%d/%m/%Y %H:%M') if key.last_used_at else 'Nunca' }}</td>
-        <td class="number">
-          {% if key.revoked_at %}<span class="tag is-off">Revocada</span>{% else %}
-          <form method="post" action="{{ url_for('admin.revoke_key', uuid=store.uuid, key_uuid=key.uuid) }}">
-            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-            <button class="danger small" aria-label="Revocar {{ key.name }}">Revocar</button>
-          </form>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table></div>
-  {% else %}
-  <p class="muted">Este negocio todavía no tiene keys.</p>
-  {% endif %}
-  <form class="inline-form" method="post" action="{{ url_for('admin.create_key', uuid=store.uuid) }}">
+  <div>
+    <h2>Usuarios del negocio</h2>
+    <p class="muted">Ven el uso y manejan sus API keys. No pueden cambiar los límites.</p>
+  </div>
+  {% for user in store.users %}
+  <div class="key-slot">
+    <div class="key-info"><span class="strong">{{ user.email }}</span><span class="muted">{{ 'Activo' if user.password_hash else 'Todavía no eligió su contraseña' }}</span></div>
+    <div class="actions">
+      <form method="post" action="{{ url_for('admin.new_password_link', uuid=store.uuid, user_uuid=user.uuid) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="small">Enlace de contraseña</button>
+      </form>
+      <form method="post" action="{{ url_for('admin.delete_user', uuid=store.uuid, user_uuid=user.uuid) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="danger small" aria-label="Quitar el acceso a {{ user.email }}">Quitar acceso</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+  <form class="inline-form" method="post" action="{{ url_for('admin.create_user', uuid=store.uuid) }}">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <label>Nombre <input name="name" required maxlength="128" placeholder="Sitio web"></label>
-    <label>Tipo
-      <select name="kind">
-        <option value="public">Pública, para el sitio web</option>
-        <option value="secret">Secreta, para un servidor</option>
-      </select>
-    </label>
-    <button class="primary">Crear key</button>
+    <label>Email <input name="email" type="email" required maxlength="255"></label>
+    <button class="primary">Agregar usuario</button>
   </form>
 </section>
+
+{{ keys_card(store, url_for('admin.issue_key', uuid=store.uuid), url_for('admin.revoke_key', uuid=store.uuid)) }}
 
 <form class="card" method="post" action="{{ url_for('admin.update_store', uuid=store.uuid) }}">
   <h2>Datos y límites</h2>
@@ -74,15 +65,5 @@
   <div class="actions"><button class="primary">Guardar cambios</button></div>
 </form>
 
-<section class="card">
-  <h2>Uso por día (UTC)</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Día</th><th class="number">Solicitudes</th><th class="number">Reemplazos</th></tr></thead>
-    <tbody>
-      {% for entry in days %}
-      <tr><td>{{ entry.day.strftime('%d/%m/%Y') }}</td><td class="number">{{ entry.requests|thousands }}</td><td class="number">{{ entry.replacements|thousands }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table></div>
-</section>
+{{ days_card(days) }}
 {% endblock %}

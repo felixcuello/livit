@@ -18,6 +18,7 @@ bp = Blueprint("api", __name__, url_prefix="/v1")
 
 VISIT_HEADER = "X-Livit-Visit"
 MAX_LABEL_LENGTH = 128
+MAX_SAMPLE_LENGTH = 64
 PREFLIGHT_CACHE_SECONDS = 600
 
 
@@ -64,6 +65,7 @@ def authenticate():
     touch_api_key(api_key)
 
     g.store = store
+    g.key_kind = api_key.kind
     g.visit = None
     visit_uuid = request.headers.get(VISIT_HEADER)
     if visit_uuid:
@@ -95,7 +97,7 @@ def limit_error(error: LimitExceededError):
     return response
 
 
-def _with_absolute_photos(product: dict) -> dict:
+def with_absolute_photos(product: dict) -> dict:
     # The API is used from other sites, so relative photo links would point to the wrong host.
     base = current_app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")
     return {**product, "images": [f"{base}{path}" for path in product["images"]]}
@@ -112,7 +114,10 @@ def create_visit():
 
 @bp.post("/detect")
 def detect():
-    """Detect the objects of the photo sent in the "image" field."""
+    """Detect the objects of the photo sent in the "image" field.
+
+    "sample" is the name of the photo when it is one of the site's examples and not the user's.
+    """
     uploaded = request.files.get("image")
     if uploaded is None:
         return api_error(400, "missing_image", "Falta la imagen.")
@@ -123,7 +128,8 @@ def detect():
     threshold = clamp_threshold(request.form.get("threshold", type=float))
     width, height = image.size
     visit = g.visit or start_visit(g.store)
-    objects = detect_in_photo(g.store, visit, image, threshold)
+    sample_id = (request.form.get("sample") or "").strip()[:MAX_SAMPLE_LENGTH] or None
+    objects = detect_in_photo(g.store, visit, image, threshold, sample_id=sample_id)
     return jsonify(
         {
             "visit_id": visit.uuid if visit else None,
@@ -142,7 +148,7 @@ def products():
     if not label or len(label) > MAX_LABEL_LENGTH:
         return api_error(400, "invalid_label", "Falta el tipo de objeto, o es demasiado largo.")
     results = [
-        _with_absolute_photos(product_to_dict(product))
+        with_absolute_photos(product_to_dict(product))
         for product in search_products(g.store.id, label)
     ]
     record_product_search(g.store, g.visit, label, len(results))

@@ -4,7 +4,6 @@ import secrets
 from datetime import timedelta
 from urllib.parse import urlsplit
 
-from flask import current_app
 from sqlalchemy import select
 
 from app.extensions import db
@@ -20,12 +19,6 @@ SLUG_PATTERN = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 class StoreDataError(ValueError):
     """Invalid data for a store; the message is safe to show to the user."""
-
-
-def default_store() -> Store | None:
-    """Return the store behind the built-in site."""
-    slug = current_app.config["DEFAULT_STORE_SLUG"]
-    return db.session.scalar(select(Store).where(Store.slug == slug))
 
 
 def validate_slug(value: str) -> str:

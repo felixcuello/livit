@@ -46,6 +46,7 @@ h3 { font-size: 14px; }
 a { color: var(--accent); }
 .muted, small { color: var(--muted); font-size: 13px; font-weight: 400; }
 .strong { font-weight: 600; }
+.long-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
 
 .topbar { background: var(--surface); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; }

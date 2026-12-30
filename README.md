@@ -1,28 +1,17 @@
-# Search Objects
+# Livit
 
-App to find catalog objects from a photo and let the user pick, replace, and buy them.
+White label try-on for online stores.
+The customers of a store upload a photo of their home, choose an object and replace it with a product of the store's catalog.
+Livit detects the objects, searches the catalog of the store and generates the new image.
 
-## Product flow (target)
+- `/` is the public site of Livit, and `/demo` the form to ask for a demo. The livit admin reads the requests in `/admin/demos`.
+- `/v1` is the API that the stores use.
+- `/admin`, `/panel` and `/analytics` are described below.
 
-This is the intended product, not the current implementation.
+The embedded module is not built yet.
 
-1. **Upload an image** — The user uploads a photo.
-2. **Detect objects** — We detect objects in the image against a known list.
-3. **Search our catalog** — We look up those detections in our own database.
-4. **Present a board** — Matching catalog objects are shown like a Pinterest board.
-5. **Select objects** — The user picks some of them. Later, selected objects may be replaced in the original image using the image-manipulation PoC (`search_objects/poc_image_manipulation/`).
-6. **Mark to buy** — The user marks the objects they want to purchase.
-7. **Return the list** — We return the list of marked objects.
-
-## Current status
-
-- Flask UI for steps 1–2: upload an image, detect furniture/objects with OWLv2, and show a Spanish list plus an overlay image.
-- Image-manipulation proofs of concept live in `search_objects/poc_image_manipulation/`.
-- The Gradio detector demo lives in `search_objects/poc_detector/`.
-- MySQL is connected via Flask-SQLAlchemy and Flask-Migrate.
-- Stores, API keys, limits, the API (`/v1`), the Livit admin (`/admin`) and the client panel (`/panel`) are built.
-- Buying is not built yet: the cart does not reach a purchase.
-- The first detection downloads the Hugging Face model and can take several minutes, especially on CPU.
+The first detection downloads the Hugging Face model (OWLv2) and can take several minutes, especially on CPU.
+The proofs of concept in `search_objects/poc/` are not part of the app.
 
 ## Database
 
@@ -62,12 +51,11 @@ usuario final   a customer of a cliente       Visit (anonymous)
 ```
 
 Products, photos, keys, limits and usage belong to one store.
-The site at `/` is the `bercomat` store (`DEFAULT_STORE_SLUG`), and what it uses counts against that store's limits.
 
 Everyone logs in at `/login`, and there are two roles:
 
 ```
-Livit admin   /admin   every store: usage, cost, limits, sites, users, API keys and analytics
+Livit admin   /admin   every store: usage, cost, limits, sites, users, API keys, analytics and demo requests
 client        /panel   only their store: usage and API keys; limits are read only; analytics if they pay for it
 ```
 
@@ -103,7 +91,7 @@ Send the key as `Authorization: Bearer <key>`.
 
 ```
 POST /v1/visits                  start a visit: {"visit_id": "..."}
-POST /v1/detect                  form: image, threshold (optional)
+POST /v1/detect                  form: image, threshold (optional), sample (optional)
 GET  /v1/products?label=espejo   products of the store for a kind of object
 POST /v1/replace                 form: image, product_uuid, label, xmin, ymin, xmax, ymax,
                                  image_width and image_height (size of the photo the box refers to)
@@ -111,8 +99,25 @@ POST /v1/replace                 form: image, product_uuid, label, xmin, ymin, x
 
 `/v1/detect` starts a visit when there is none. Send its `visit_id` in the `X-Livit-Visit` header of the
 following calls, because the combinations of products of a visit are known only that way.
+`sample` is the name of the photo when it is an example of the site, so its objects are not counted as demand.
 `/v1/replace` answers with a PNG image. Errors are `{"error": {"code": "...", "message": "..."}}`.
 Over a limit the status is 429, and `Retry-After` has the seconds to wait.
+
+### Catalog
+
+Each store loads its own products with its secret key. A product is identified by the SKU of the store:
+
+```
+PUT    /v1/catalog/<sku>                 JSON: name, description, provider, replace_prompt
+PUT    /v1/catalog/<sku>/photos/<file>   the photo as the body (.jpg, .jpeg, .png or .webp)
+GET    /v1/catalog/<sku>
+DELETE /v1/catalog/<sku>
+```
+
+`PUT` creates or updates, and only changes the fields that are sent.
+The search looks for the label of the object ("espejo", "piso"...) in the name and the description.
+The first photo that was added is the one sent to the image model, and `replace_prompt` has notes for that product.
+These requests count against the limits of the store.
 
 ### Tests
 
@@ -149,26 +154,12 @@ The `images.uri` column stores the object key, and `storage.public_url(key)` ret
 The app serves that path by reading the bucket, so browsers (and tunnels) only need to reach the web app, never port 9000.
 The admin console is at http://localhost:9001 (log in with `S3_ROOT_USER` / `S3_ROOT_PASSWORD`).
 
-### Import the Bercomat catalog
-
-`make db-import-bercomat` imports the products listed in `search_objects/app/data/bercomat_products.json`.
-Each entry has the detector label, the category id and the SKU of a product in the Bercomat catalog.
-The command reads the catalog's JSON API, downloads every photo of each product into the bucket, and registers them in `images`.
-The products belong to the `bercomat` store, which the migrations create.
-Products are matched by store and SKU (`products.external_sku`), so it is safe to re-run.
-The catalog URL can be overridden with the `BERCOMAT_BASE_URL` environment variable.
-Each entry may carry a `description` (it replaces the category name, which some products lack) and a `replace_prompt`.
-A product is looked up in its category first, then in the product detail endpoint, then in the catalog search suggestions.
-The suggestions only show products for a postal code, set with `BERCOMAT_POSTAL_CODE` (default `3400`).
-
 ### Replace an object in the photo
 
-Clicking "Reemplazar" on a search result sends the original photo, the product and the detector box to `POST /replace`.
-The server sends the original photo and the first photo of the product to the OpenAI image edit API.
-The prompt is the general prompt in `app/services/replacement.py`, plus the position of the box in the image, plus `products.replace_prompt`.
-The `replace_prompt` of each Bercomat product is written by `make db-import-bercomat` from `app/data/bercomat_products.json`.
+`POST /v1/replace` sends the photo and the first photo of the product to the OpenAI image edit API.
+The prompt is the general prompt in `app/services/replacement.py`, plus the position of the object, plus the `replace_prompt` of the product.
 The image model can be changed with the `OPENAI_IMAGE_MODEL` environment variable.
-The result is not saved, and every replacement starts from the original photo.
+The result is not saved.
 
 ### List products
 
@@ -188,8 +179,7 @@ Add a blank line (Enter) after the `for` line to run it.
 
 ### Create an image from scratch (and get its UUID)
 
-Run `docker compose run --rm web flask seed` first so the products exist.
-Then open `docker compose run --rm web flask shell`, list the products to find the `product_id`, and paste the snippet below.
+Load a product with the API first. Then open `docker compose run --rm web flask shell`, list the products to find the `product_id`, and paste the snippet below.
 It draws an image with Pillow, uploads it to Silo and inserts the `images` row.
 Any format Pillow can write works (PNG, JPEG, JPG, TIFF, WEBP, GIF, BMP, ...).
 The function has no blank lines inside it on purpose, so it pastes into the REPL.

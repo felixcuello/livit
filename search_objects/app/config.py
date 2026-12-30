@@ -25,7 +25,5 @@ class Config:
     SESSION_COOKIE_SAMESITE = "Lax"
     # Set SESSION_COOKIE_SECURE=1 wherever the app is served over HTTPS.
     SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE") == "1"
-    # Store behind the built-in site ("/"), which does not send an API key.
-    DEFAULT_STORE_SLUG = os.environ.get("DEFAULT_STORE_SLUG", "bercomat")
     # Public address of the app, used in the photo links of the API, e.g. https://api.example.com.
     PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")

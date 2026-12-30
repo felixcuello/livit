@@ -1,0 +1,17 @@
+{% extends "panel_base.html" %}
+{% block title %}Pedidos de demo{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Pedidos de demo</h1></div>
+{% for request in requests %}
+<section class="card">
+  <div>
+    <h2>{{ request.company }}</h2>
+    <p class="muted">{{ request.created_at.strftime('%d/%m/%Y %H:%M') }} UTC</p>
+  </div>
+  <p>{{ request.name }} · <a href="mailto:{{ request.email }}">{{ request.email }}</a>{% if request.website %} · {{ request.website }}{% endif %}</p>
+  {% if request.message %}<p class="long-text">{{ request.message }}</p>{% endif %}
+</section>
+{% else %}
+<p class="card">Todavía no hay pedidos.</p>
+{% endfor %}
+{% endblock %}

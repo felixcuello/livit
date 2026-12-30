@@ -1,6 +1,6 @@
 """add stores, api keys, usage, visits and admin users
 
-Everything that exists before this migration belongs to the "bercomat" store, which is created here.
+What exists before this migration goes to a first store, created here only when there is something.
 
 Revision ID: a1c4e7b92d30
 Revises: 70e876e34c65
@@ -104,17 +104,18 @@ def upgrade():
     op.create_index('ix_product_searches_visit_id', 'product_searches', ['visit_id'])
 
     bind = op.get_bind()
-    bind.execute(
-        sa.text(
-            "INSERT INTO stores (name, slug, status, allowed_origins, requests_per_minute, "
-            "requests_per_month, replacements_per_month, uuid) "
-            "VALUES ('Familia Bercomat', 'bercomat', 'active', '[]', 120, 10000, 500, :uuid)"
-        ),
-        {'uuid': str(uuid.uuid4())},
-    )
+    if any(bind.scalar(sa.text(f"SELECT EXISTS (SELECT 1 FROM {table})")) for table in TABLES_WITH_STORE):
+        bind.execute(
+            sa.text(
+                "INSERT INTO stores (name, slug, status, allowed_origins, requests_per_minute, "
+                "requests_per_month, replacements_per_month, uuid) "
+                "VALUES ('Primer cliente', 'primer-cliente', 'active', '[]', 120, 10000, 500, :uuid)"
+            ),
+            {'uuid': str(uuid.uuid4())},
+        )
     for table in TABLES_WITH_STORE:
         op.add_column(table, sa.Column('store_id', sa.Integer(), nullable=True))
-        bind.execute(sa.text(f"UPDATE {table} SET store_id = (SELECT id FROM stores WHERE slug = 'bercomat')"))
+        bind.execute(sa.text(f"UPDATE {table} SET store_id = (SELECT id FROM stores WHERE slug = 'primer-cliente')"))
         op.alter_column(table, 'store_id', existing_type=sa.Integer(), nullable=False)
     for table in ('photo_submissions', 'object_replacements'):
         op.add_column(table, sa.Column('visit_id', sa.Integer(), nullable=True))

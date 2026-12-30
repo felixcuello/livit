@@ -1,4 +1,4 @@
-"""The two steps of the try-on, shared by the built-in site and the API."""
+"""The two steps of the try-on: detect the objects of a photo and replace one."""
 
 from PIL import Image
 

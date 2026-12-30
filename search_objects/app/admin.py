@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import Product, Store, User
+from app.models import DemoRequest, Product, Store, User
 from app.models.store import (
     DEFAULT_REPLACEMENTS_PER_MONTH,
     DEFAULT_REQUESTS_PER_MINUTE,
@@ -28,6 +28,7 @@ bp = Blueprint("admin", __name__, url_prefix="/admin")
 protect(bp)
 
 MAX_LIMIT = 100_000_000
+DEMO_REQUESTS_SHOWN = 200
 LIMIT_FIELDS = {
     "requests_per_minute": DEFAULT_REQUESTS_PER_MINUTE,
     "requests_per_month": DEFAULT_REQUESTS_PER_MONTH,
@@ -159,6 +160,16 @@ def revoke_key(uuid):
     revoke_requested_key(_store_or_404(uuid))
     flash("La key dejó de funcionar.", "ok")
     return redirect(url_for("admin.store_detail", uuid=uuid))
+
+
+@bp.get("/demos")
+@require_livit_admin
+def demo_requests():
+    """List who asked for a demo in the public site, newest first."""
+    requests = db.session.scalars(
+        select(DemoRequest).order_by(DemoRequest.id.desc()).limit(DEMO_REQUESTS_SHOWN)
+    ).all()
+    return render_template("admin/demos.html", requests=requests)
 
 
 def _password_link(user: User) -> dict:

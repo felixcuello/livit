@@ -30,4 +30,6 @@ class Product(UuidMixin, TimestampMixin, db.Model):
     # Who makes or supplies the product. It is not the store that sells it.
     provider = relationship("Provider", back_populates="products")
 
-    images = relationship("Image", back_populates="product", passive_deletes=True)
+    images = relationship(
+        "Image", back_populates="product", cascade="all, delete-orphan", passive_deletes=True
+    )

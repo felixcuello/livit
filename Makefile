@@ -1,7 +1,7 @@
 all:
 	@echo ""
 	@echo "========================================================================== "
-	@echo "   Search Objects "
+	@echo "   Livit "
 	@echo "========================================================================== "
 	@echo ""
 	@echo " make build                     # Build the containers"
@@ -13,8 +13,6 @@ all:
 	@echo " make db-migrate                # Apply pending migrations (rails db:migrate)"
 	@echo " make db-generate               # Autogenerate a migration (MSG='...')"
 	@echo " make db-ping                   # SELECT 1 against MySQL"
-	@echo " make db-seed                   # Seed the database"
-	@echo " make db-import-bercomat        # Import the curated Bercomat products and photos"
 	@echo " make admin-create EMAIL=...    # Create a Livit admin, or change its password"
 	@echo " make test                      # Run the tests in a separate database"
 	@echo ""
@@ -48,12 +46,6 @@ db-generate:
 
 db-ping:
 	@docker compose run --rm web flask db-ping
-
-db-seed:
-	@docker compose run --rm web flask seed
-
-db-import-bercomat:
-	@docker compose run --rm web flask import-bercomat
 
 admin-create:
 	@docker compose run --rm web flask create-admin "$(EMAIL)"

@@ -1,0 +1,29 @@
+{% extends "site/base.html" %}
+{% block title %}Pedí una demo · Livit{% endblock %}
+{% block content %}
+<section class="demo">
+  {% if sent %}
+  <div class="demo-text" role="status">
+    <h1>Recibimos tu pedido</h1>
+    <p>Te vamos a escribir al email que nos dejaste para coordinar la demo.</p>
+    <a class="text-link" href="{{ url_for('site.home') }}">Volver al inicio</a>
+  </div>
+  {% else %}
+  <div class="demo-text">
+    <h1>Pedí una demo</h1>
+    <p>Contanos qué vendés y te mostramos cómo se ve en la casa de tus clientes.</p>
+  </div>
+  <form class="demo-form" method="post" action="{{ url_for('demo.send') }}">
+    {% for category, message in get_flashed_messages(with_categories=true) %}<p class="form-error" role="alert">{{ message }}</p>{% endfor %}
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Nombre <input name="name" required maxlength="255" autocomplete="name" value="{{ form.name }}"></label>
+    <label>Email <input name="email" type="email" required maxlength="255" autocomplete="email" value="{{ form.email }}"></label>
+    <label>Empresa <input name="company" required maxlength="255" autocomplete="organization" value="{{ form.company }}"></label>
+    <label>Sitio web <small>(opcional)</small> <input name="website" maxlength="255" value="{{ form.website }}"></label>
+    <label>¿Qué productos vendés? <small>(opcional)</small> <textarea name="message" rows="4" maxlength="2000">{{ form.message }}</textarea></label>
+    <label class="trap" aria-hidden="true">Teléfono <input name="phone" tabindex="-1" autocomplete="off"></label>
+    <button class="button">Enviar pedido</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

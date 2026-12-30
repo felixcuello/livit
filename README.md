@@ -65,6 +65,8 @@ client        /panel   only their store: usage and API keys; limits are read onl
 
 A Livit admin adds the users of a store, and gives each one a link to choose a password.
 The link works once and expires in 7 days. The app sends no emails.
+These pages and `/analytics` have light, dark and system colors; the choice is saved in the browser (`static/js/theme.js`).
+
 These pages and `/analytics` stay closed until `SECRET_KEY` is set. To create the first Livit admin:
 
 ```

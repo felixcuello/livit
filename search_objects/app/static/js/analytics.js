@@ -1,19 +1,33 @@
 // Analytics dashboard: polls /analytics/data and redraws only when the numbers change.
 (() => {
   const POLL_MS = 2000;
-  const COLORS = {
-    text: "#e8e9f1",
-    muted: "#8d90a6",
-    grid: "rgba(141, 144, 166, 0.15)",
-    purple: "#a78bfa",
-    blue: "#60a5fa",
-    teal: "#2dd4bf",
-    amber: "#fbbf24",
-  };
+  const SLICE_COUNT = 10;
 
-  Chart.defaults.color = COLORS.muted;
+  // The colors live in analytics.css. A canvas can't use CSS variables, so a probe element resolves them.
+  const COLORS = {};
+  function readColors() {
+    const probe = document.body.appendChild(document.createElement("span"));
+    const read = (name) => {
+      probe.style.color = `var(--${name})`;
+      return getComputedStyle(probe).color;
+    };
+    for (const name of ["text", "muted", "grid", "card", "purple", "blue", "teal"]) {
+      COLORS[name] = read(name);
+    }
+    COLORS.slices = Array.from({ length: SLICE_COUNT }, (_, index) => read(`slice-${index + 1}`));
+    COLORS.others = read("slice-others");
+    probe.remove();
+  }
+
+  // Every chart color is a function, so chart.update() picks up the new theme.
+  readColors();
+  Chart.defaults.color = () => COLORS.muted;
+  Chart.defaults.borderColor = () => COLORS.grid;
+  Chart.defaults.scale.ticks.color = () => COLORS.muted;
+  Chart.defaults.scale.grid.color = () => COLORS.grid;
+  Chart.defaults.scale.border.color = () => COLORS.grid;
+  Chart.defaults.plugins.legend.labels.color = () => COLORS.muted;
   Chart.defaults.font.family = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-  Chart.defaults.borderColor = COLORS.grid;
 
   const live = document.querySelector("[data-live]");
   const liveText = document.querySelector("[data-live-text]");
@@ -43,31 +57,29 @@
     return label.length > maxLength ? label.slice(0, maxLength - 1) + "…" : label;
   }
 
-  function buildRankingChart(name, color) {
+  function buildRankingChart(name, colorName) {
     return new Chart(document.querySelector(`[data-chart="${name}"]`), {
       type: "bar",
-      data: { labels: [], datasets: [{ data: [], backgroundColor: color, borderRadius: 4, maxBarThickness: 22 }] },
+      data: { labels: [], datasets: [{ data: [], backgroundColor: () => COLORS[colorName], borderRadius: 4, maxBarThickness: 22 }] },
       options: {
         indexAxis: "y",
         maintainAspectRatio: false,
         layout: { padding: { right: 34 } },
         plugins: { legend: { display: false } },
         scales: {
-          x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: COLORS.grid } },
+          x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: () => COLORS.grid } },
           // Long product names are cut at the end here; the tooltip still shows the full name.
-          y: { grid: { display: false }, ticks: { color: COLORS.text, callback: shortLabel } },
+          y: { grid: { display: false }, ticks: { color: () => COLORS.text, callback: shortLabel } },
         },
       },
       plugins: [valueLabels],
     });
   }
 
-  // Slice colors for the products doughnut; the last one is reserved for "Otros".
-  const DONUT_COLORS = [
-    "#fbbf24", "#60a5fa", "#2dd4bf", "#a78bfa", "#f472b6",
-    "#fb923c", "#34d399", "#818cf8", "#f87171", "#a3e635",
-  ];
-  const OTHERS_COLOR = "#4b4f66";
+  // Slices from here on are "Otros", which has its own color.
+  let productCount = 0;
+  const sliceColor = ({ dataIndex }) =>
+    dataIndex < productCount ? COLORS.slices[dataIndex % SLICE_COUNT] : COLORS.others;
   const OTHERS_LABEL = "Otros";
   const WIDE_CHART_PIXELS = 480;
 
@@ -100,7 +112,7 @@
   function buildProductsDoughnut() {
     return new Chart(document.querySelector('[data-chart="products"]'), {
       type: "doughnut",
-      data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderColor: "#1b1c27", borderWidth: 2, hoverOffset: 6 }] },
+      data: { labels: [], datasets: [{ data: [], backgroundColor: sliceColor, borderColor: () => COLORS.card, borderWidth: 2, hoverOffset: 6 }] },
       options: {
         maintainAspectRatio: false,
         cutout: "62%",
@@ -116,7 +128,7 @@
           legend: {
             position: "right",
             labels: {
-              color: COLORS.text,
+              color: () => COLORS.text,
               usePointStyle: true,
               boxWidth: 8,
               generateLabels(chart) {
@@ -178,12 +190,12 @@
     return minutes < MINUTES_PER_DAY ? `${minutes / 60} h` : "1 día";
   }
 
-  function lineDataset(label, color) {
+  function lineDataset(label, colorName) {
     return {
       label,
       data: [],
-      borderColor: color,
-      backgroundColor: color + "26",
+      borderColor: () => COLORS[colorName],
+      backgroundColor: () => COLORS[colorName].replace("rgb(", "rgba(").replace(")", ", 0.15)"),
       fill: true,
       // Monotone smoothing never dips below zero between two points, unlike a plain tension.
       cubicInterpolationMode: "monotone",
@@ -198,7 +210,7 @@
       type: "line",
       data: {
         labels: [],
-        datasets: [lineDataset("Fotos enviadas", COLORS.purple), lineDataset("Reemplazos", COLORS.teal)],
+        datasets: [lineDataset("Fotos enviadas", "purple"), lineDataset("Reemplazos", "teal")],
       },
       options: {
         maintainAspectRatio: false,
@@ -209,14 +221,19 @@
         },
         scales: {
           x: { grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0 } },
-          y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: COLORS.grid } },
+          y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: () => COLORS.grid } },
         },
       },
     }),
-    detected: buildRankingChart("detected", COLORS.blue),
-    replaced: buildRankingChart("replaced", COLORS.teal),
+    detected: buildRankingChart("detected", "blue"),
+    replaced: buildRankingChart("replaced", "teal"),
     products: buildProductsDoughnut(),
   };
+
+  document.addEventListener("themechange", () => {
+    readColors();
+    Object.values(charts).forEach((chart) => chart.update("none"));
+  });
 
   // Counters count up to the new value, and the number briefly turns purple when it grows.
   const shown = new Map();
@@ -259,15 +276,15 @@
 
   // Products beyond the top ten are grouped as "Otros", so the shares add up to all replacements.
   function setProducts(rows, totalReplacements) {
-    const slices = rows.map((row, index) => ({ name: row.name, total: row.total, color: DONUT_COLORS[index % DONUT_COLORS.length] }));
+    const slices = rows.map(({ name, total }) => ({ name, total }));
     const others = totalReplacements - rows.reduce((sum, row) => sum + row.total, 0);
     if (others > 0) {
-      slices.push({ name: OTHERS_LABEL, total: others, color: OTHERS_COLOR });
+      slices.push({ name: OTHERS_LABEL, total: others });
     }
+    productCount = rows.length;
     const chart = charts.products;
     chart.data.labels = slices.map((slice) => slice.name);
     chart.data.datasets[0].data = slices.map((slice) => slice.total);
-    chart.data.datasets[0].backgroundColor = slices.map((slice) => slice.color);
     chart.update();
     const isEmpty = slices.length === 0;
     document.querySelector('[data-empty="products"]').hidden = !isEmpty;

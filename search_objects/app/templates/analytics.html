@@ -6,6 +6,7 @@
   <title>Analytics · Probalo en tu ambiente</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{{ url_for('static', filename='analytics.css') }}">
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </head>
 <body>
   <header class="topbar">
@@ -27,6 +28,7 @@
         <span class="live-dot" aria-hidden="true"></span>
         <span class="live-text" data-live-text>Conectando…</span>
       </div>
+      {% include "theme_select.html" %}
     </div>
   </header>
 

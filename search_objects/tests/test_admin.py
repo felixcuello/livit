@@ -28,6 +28,13 @@ def test_closed_without_secret_key(app, client, monkeypatch):
 
 def test_analytics_opens_for_an_admin(admin_client):
     assert admin_client.get("/analytics").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/login", "/admin/", "/analytics"])
+def test_livit_pages_offer_the_theme(client, admin_client, path):
+    page = (client if path == "/login" else admin_client).get(path).text
+    assert "js/theme.js" in page.split("</head>")[0]
+    assert "data-theme-select" in page
     assert admin_client.get("/analytics/data").json["totals"]["photos"] == 0
 
 

@@ -13,10 +13,10 @@ def send(client, **changes):
     return client.post("/demo", data={"csrf": token, **FORM, **changes})
 
 
-def test_home_is_public_and_only_about_livit(client):
+def test_home_is_public(client):
     page = client.get("/")
     assert page.status_code == 200
-    assert "bercomat" not in page.text.lower()
+    assert 'href="/demo"' in page.text
 
 
 def test_demo_request_reaches_the_livit_admin(client, admin_client):

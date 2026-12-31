@@ -6,17 +6,18 @@ from sqlalchemy import func, literal_column, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
-from app.models import Product
+from app.models import Product, Store
 from app.models.analytics import (
     SOURCE_SAMPLE,
     SOURCE_UPLOAD,
     DetectedObject,
     ObjectReplacement,
     PhotoSubmission,
+    ProductSearch,
+    Visit,
 )
+from app.services.replacement import ReplacementResult
 
-# Detected objects are always counted for this provider until more providers are imported.
-DETECTION_PROVIDER = "bercomat"
 RANKING_SIZE = 10
 DEFAULT_RANGE = "1h"
 # Timeframes offered by the page, in minutes. A month is 30 days.
@@ -31,7 +32,46 @@ class InvalidTimeframeError(ValueError):
     """The requested timeframe is unknown or malformed; the message is safe to show the user."""
 
 
-def record_photo_submission(labels: list[str], sample_id: str | None = None) -> None:
+def start_visit(store: Store) -> Visit | None:
+    """Create a visit of the store, or return None when it cannot be stored."""
+    try:
+        visit = Visit(store_id=store.id)
+        db.session.add(visit)
+        db.session.commit()
+        return visit
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Could not record the visit")
+        return None
+
+
+def find_visit(store: Store, uuid: str | None) -> Visit | None:
+    """Return a visit by its public id, only if it belongs to the store."""
+    if not uuid:
+        return None
+    return db.session.scalar(select(Visit).where(Visit.store_id == store.id, Visit.uuid == uuid))
+
+
+def record_product_search(store: Store, visit: Visit | None, label: str, results: int) -> None:
+    """Store one product search; a failure is logged and swallowed."""
+    try:
+        db.session.add(
+            ProductSearch(
+                store_id=store.id,
+                visit_id=visit.id if visit else None,
+                label=label[:128],
+                results=results,
+            )
+        )
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Could not record the product search")
+
+
+def record_photo_submission(
+    store: Store, visit: Visit | None, labels: list[str], sample_id: str | None = None
+) -> None:
     """Store one photo submission and, for uploaded photos only, the labels found in it.
 
     Sample photos always give the same objects, so their labels would only add noise.
@@ -40,7 +80,11 @@ def record_photo_submission(labels: list[str], sample_id: str | None = None) -> 
     try:
         source = SOURCE_SAMPLE if sample_id else SOURCE_UPLOAD
         submission = PhotoSubmission(
-            provider=DETECTION_PROVIDER, source=source, sample_id=sample_id
+            store_id=store.id,
+            visit_id=visit.id if visit else None,
+            provider=store.slug,
+            source=source,
+            sample_id=sample_id,
         )
         db.session.add(submission)
         if source == SOURCE_UPLOAD:
@@ -49,7 +93,7 @@ def record_photo_submission(labels: list[str], sample_id: str | None = None) -> 
                 DetectedObject(
                     photo_submission_id=submission.id,
                     label=label,
-                    provider=DETECTION_PROVIDER,
+                    provider=store.slug,
                 )
                 for label in labels
             )
@@ -59,7 +103,9 @@ def record_photo_submission(labels: list[str], sample_id: str | None = None) -> 
         current_app.logger.exception("Could not record the photo submission")
 
 
-def record_replacement(label: str, product: Product) -> None:
+def record_replacement(
+    store: Store, visit: Visit | None, label: str, product: Product, result: ReplacementResult
+) -> None:
     """Store one successful replacement of an object type by a catalog product.
 
     A failure is logged and swallowed because analytics must never break the user flow.
@@ -67,10 +113,16 @@ def record_replacement(label: str, product: Product) -> None:
     try:
         db.session.add(
             ObjectReplacement(
-                label=label,
+                store_id=store.id,
+                visit_id=visit.id if visit else None,
+                label=label[:128],
                 product_id=product.id,
                 product_name=product.name,
                 provider=product.provider.name if product.provider else None,
+                image_model=result.model,
+                text_input_tokens=result.text_input_tokens,
+                image_input_tokens=result.image_input_tokens,
+                output_tokens=result.output_tokens,
             )
         )
         db.session.commit()
@@ -124,20 +176,27 @@ def resolve_window(
     return end - timedelta(minutes=span), end, _bucket_minutes(span)
 
 
-def _top_by(column, start: datetime, end: datetime, joined_to_submission: bool = False) -> list[dict]:
-    """Return the most frequent values of a column inside the window, most frequent first.
+def _in_window(model, start: datetime, end: datetime, store_id: int | None) -> list:
+    """Conditions for the rows of the window, of one store or of all of them."""
+    conditions = [model.created_at >= start, model.created_at < end]
+    if store_id is not None:
+        conditions.append(model.store_id == store_id)
+    return conditions
 
-    Detected objects have no timestamp of their own, so they are filtered by their photo's.
+
+def _top_by(column, conditions: list, joined_to_submission: bool = False) -> list[dict]:
+    """Return the most frequent values of a column, most frequent first.
+
+    Detected objects have no timestamp or store of their own, so they are filtered by their photo's.
     """
     total = func.count().label("total")
-    created_at = PhotoSubmission.created_at if joined_to_submission else column.class_.created_at
     statement = select(column, total)
     if joined_to_submission:
         statement = statement.join(
             PhotoSubmission, PhotoSubmission.id == column.class_.photo_submission_id
         )
     statement = (
-        statement.where(created_at >= start, created_at < end)
+        statement.where(*conditions)
         .group_by(column)
         .order_by(total.desc(), column)
         .limit(RANKING_SIZE)
@@ -145,20 +204,23 @@ def _top_by(column, start: datetime, end: datetime, joined_to_submission: bool =
     return [{"name": name, "total": count} for name, count in db.session.execute(statement)]
 
 
-def _timeline(start: datetime, end: datetime, bucket_minutes: int) -> dict:
-    """Count photos and replacements per bucket of the window, one slot per bucket."""
+def _timeline(
+    start: datetime, end: datetime, bucket_minutes: int, photos: list, replacements: list
+) -> dict:
+    """Count photos and replacements per bucket of the window, one slot per bucket.
+
+    The last two arguments are the conditions that choose the rows of each one.
+    """
     span = int((end - start).total_seconds() // 60)
     slots = math.ceil(span / bucket_minutes)
 
-    def per_bucket(model) -> list[int]:
+    def per_bucket(model, conditions: list) -> list[int]:
         # Both numbers are integers made here, so writing them into the SQL is safe, and it
         # keeps SELECT and GROUP BY identical, which MySQL needs.
         position = func.timestampdiff(literal_column("MINUTE"), start, model.created_at)
         bucket = position.op("DIV")(literal_column(str(bucket_minutes))).label("bucket")
         rows = db.session.execute(
-            select(bucket, func.count())
-            .where(model.created_at >= start, model.created_at < end)
-            .group_by(bucket)
+            select(bucket, func.count()).where(*conditions).group_by(bucket)
         )
         counts = [0] * slots
         for index, total in rows:
@@ -173,17 +235,24 @@ def _timeline(start: datetime, end: datetime, bucket_minutes: int) -> dict:
             for index in range(slots)
         ],
         "bucket_minutes": bucket_minutes,
-        "photos": per_bucket(PhotoSubmission),
-        "replacements": per_bucket(ObjectReplacement),
+        "photos": per_bucket(PhotoSubmission, photos),
+        "replacements": per_bucket(ObjectReplacement, replacements),
     }
 
 
-def build_snapshot(start: datetime, end: datetime, bucket_minutes: int) -> dict:
-    """Return every number the analytics page shows for the window, as a JSON-ready dictionary."""
+def build_snapshot(
+    start: datetime, end: datetime, bucket_minutes: int, store_id: int | None = None
+) -> dict:
+    """Return every number the analytics page shows for the window, as a JSON-ready dictionary.
+
+    Without a store it adds up all of them, which only Livit admins may see.
+    """
+    photos = _in_window(PhotoSubmission, start, end, store_id)
+    in_replacements = _in_window(ObjectReplacement, start, end, store_id)
     by_source = dict(
         db.session.execute(
             select(PhotoSubmission.source, func.count())
-            .where(PhotoSubmission.created_at >= start, PhotoSubmission.created_at < end)
+            .where(*photos)
             .group_by(PhotoSubmission.source)
         ).all()
     )
@@ -192,12 +261,10 @@ def build_snapshot(start: datetime, end: datetime, bucket_minutes: int) -> dict:
     detected_objects = db.session.scalar(
         select(func.count(DetectedObject.id))
         .join(PhotoSubmission, PhotoSubmission.id == DetectedObject.photo_submission_id)
-        .where(PhotoSubmission.created_at >= start, PhotoSubmission.created_at < end)
+        .where(*photos)
     )
     replacements = db.session.scalar(
-        select(func.count(ObjectReplacement.id)).where(
-            ObjectReplacement.created_at >= start, ObjectReplacement.created_at < end
-        )
+        select(func.count(ObjectReplacement.id)).where(*in_replacements)
     )
     return {
         "window": {"start": start.isoformat() + "Z", "end": end.isoformat() + "Z"},
@@ -208,8 +275,8 @@ def build_snapshot(start: datetime, end: datetime, bucket_minutes: int) -> dict:
             "detected_objects": detected_objects,
             "replacements": replacements,
         },
-        "top_detected": _top_by(DetectedObject.label, start, end, joined_to_submission=True),
-        "top_replaced": _top_by(ObjectReplacement.label, start, end),
-        "top_products": _top_by(ObjectReplacement.product_name, start, end),
-        "timeline": _timeline(start, end, bucket_minutes),
+        "top_detected": _top_by(DetectedObject.label, photos, joined_to_submission=True),
+        "top_replaced": _top_by(ObjectReplacement.label, in_replacements),
+        "top_products": _top_by(ObjectReplacement.product_name, in_replacements),
+        "timeline": _timeline(start, end, bucket_minutes, photos, in_replacements),
     }

@@ -1,0 +1,103 @@
+{% macro meter(used, limit, label) %}
+  {% set share = (100 * used / limit) if limit else 100 %}
+  <div class="meter{% if share >= 100 %} is-full{% elif share >= 80 %} is-high{% endif %}">
+    <span class="meter-text"><strong>{{ used|thousands }}</strong> de {{ limit|thousands }}</span>
+    <span class="meter-track" role="img" aria-label="{{ label }}: {{ share|round|int }}% del límite"><span style="width: {{ [share, 100]|min }}%"></span></span>
+  </div>
+{% endmacro %}
+
+{% macro status_tag(store) %}
+  <span class="tag {{ 'is-ok' if store.is_active else 'is-off' }}">{{ 'Activo' if store.is_active else 'Suspendido' }}</span>
+{% endmacro %}
+
+{% macro settings_fields(form) %}
+  <label>Nombre <input name="name" required maxlength="255" value="{{ form.name or '' }}"></label>
+  {{ caller() if caller }}
+  <label>Sitios habilitados
+    <textarea name="allowed_origins" rows="3" placeholder="https://www.ejemplo.com">{{ form.allowed_origins or '' }}</textarea>
+    <small>Uno por línea. Las keys públicas solo funcionan desde estos sitios.</small>
+  </label>
+  <div class="field-row">
+    <label>Solicitudes por minuto <input name="requests_per_minute" type="number" min="0" required value="{{ form.requests_per_minute }}"></label>
+    <label>Solicitudes por mes <input name="requests_per_month" type="number" min="0" required value="{{ form.requests_per_month }}"></label>
+    <label>Reemplazos por mes <input name="replacements_per_month" type="number" min="0" required value="{{ form.replacements_per_month }}"></label>
+  </div>
+  <label class="check"><input type="checkbox" name="analytics_enabled" value="1"{{ ' checked' if form.analytics_enabled }}>
+    <span>Analytics para el cliente <small>Servicio pago. El cliente ve los analytics de sus usuarios finales.</small></span>
+  </label>
+{% endmacro %}
+
+{% macro new_key_box(new_key) %}
+{% if new_key %}
+<section class="card key-reveal" role="status">
+  <h2>Copiá la key ahora</h2>
+  <p>No se vuelve a mostrar. Si se pierde, hay que cambiarla.</p>
+  <input class="mono" readonly value="{{ new_key }}" aria-label="API key nueva" onfocus="this.select()">
+</section>
+{% endif %}
+{% endmacro %}
+
+{% macro key_form(action, kind, slot, label, style='') %}
+<form method="post" action="{{ action }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <input type="hidden" name="slot" value="{{ slot }}">
+  <button class="{{ style }}">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% macro keys_card(store, issue_url, revoke_url) %}
+<section class="card" id="keys">
+  <div>
+    <h2>API keys</h2>
+    <p class="muted">La primaria y la secundaria funcionan a la vez. Para rotar sin cortes: pasá tu sistema a la secundaria, cambiá la primaria y volvé a usarla.</p>
+  </div>
+  {% for kind, title, note in [
+    ('public', 'Pública', 'Va en el sitio web. Solo funciona desde los sitios habilitados.'),
+    ('secret', 'Secreta', 'Va en un servidor. Nunca la pongas en una página web.'),
+  ] %}
+  <div class="key-kind">
+    <div><h3>{{ title }}</h3><p class="muted">{{ note }}</p></div>
+    {% for slot, slot_name in [('primary', 'Primaria'), ('secondary', 'Secundaria')] %}
+    {% set key = store.api_key(kind, slot) %}
+    <div class="key-slot">
+      <div class="key-info">
+        <span class="strong">{{ slot_name }}</span>
+        {% if key %}
+        <span class="mono">{{ key.hint }}…</span>
+        <span class="muted">Creada el {{ key.issued_at.strftime('%d/%m/%Y') }}{% if key.issued_by %} por {{ key.issued_by }}{% endif %}. {% if key.last_used_at %}Último uso: {{ key.last_used_at.strftime('%d/%m/%Y %H:%M') }} UTC.{% else %}Sin uso.{% endif %}</span>
+        {% else %}
+        <span class="muted">Sin key</span>
+        {% endif %}
+      </div>
+      {% if key %}
+      <details>
+        <summary aria-label="Cambiar o desactivar la key {{ title|lower }} {{ slot_name|lower }}">Cambiar</summary>
+        <div class="confirm">
+          <p>La key actual deja de funcionar al instante.</p>
+          <div class="actions">{{ key_form(issue_url, kind, slot, 'Cambiar key', 'primary') }}{{ key_form(revoke_url, kind, slot, 'Solo desactivar', 'danger') }}</div>
+        </div>
+      </details>
+      {% else %}
+      {{ key_form(issue_url, kind, slot, 'Crear') }}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endmacro %}
+
+{% macro days_card(days) %}
+<section class="card">
+  <h2>Uso por día (UTC)</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Día</th><th class="number">Solicitudes</th><th class="number">Reemplazos</th></tr></thead>
+    <tbody>
+      {% for entry in days %}
+      <tr><td>{{ entry.day.strftime('%d/%m/%Y') }}</td><td class="number">{{ entry.requests|thousands }}</td><td class="number">{{ entry.replacements|thousands }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endmacro %}

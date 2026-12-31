@@ -1,0 +1,28 @@
+{% extends "panel_base.html" %}
+{% from "panel_macros.html" import meter, status_tag, new_key_box, keys_card, days_card %}
+{% block title %}{{ store.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ store.name }} {{ status_tag(store) }}</h1></div>
+{% if not store.is_active %}
+<p class="notice is-error" role="alert">La cuenta está suspendida, así que las keys no funcionan. Escribile al equipo de Livit.</p>
+{% endif %}
+{{ new_key_box(new_key) }}
+
+<section class="stats">
+  <div class="card"><h2>Solicitudes del mes</h2>{{ meter(month.requests, store.requests_per_month, 'Solicitudes') }}</div>
+  <div class="card"><h2>Reemplazos del mes</h2>{{ meter(month.replacements, store.replacements_per_month, 'Reemplazos') }}</div>
+  <div class="card"><h2>Límite por minuto</h2><p class="figure">{{ store.requests_per_minute|thousands }}</p><p class="muted">solicitudes</p></div>
+</section>
+<p class="muted">Los meses empiezan el día 1 a las 00:00 UTC. Para ampliar los límites, escribile al equipo de Livit.</p>
+
+{{ keys_card(store, url_for('panel.issue_key'), url_for('panel.revoke_key')) }}
+
+<section class="card">
+  <div><h2>Sitios habilitados</h2><p class="muted">Las keys públicas solo funcionan desde estos sitios. Los configura el equipo de Livit.</p></div>
+  {% if store.allowed_origins %}
+  <ul class="plain mono">{% for origin in store.allowed_origins %}<li>{{ origin }}</li>{% endfor %}</ul>
+  {% else %}<p>Todavía no hay sitios habilitados.</p>{% endif %}
+</section>
+
+{{ days_card(days) }}
+{% endblock %}

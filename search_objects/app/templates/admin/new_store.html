@@ -1,0 +1,15 @@
+{% extends "panel_base.html" %}
+{% from "panel_macros.html" import settings_fields %}
+{% block title %}Nuevo cliente{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Nuevo cliente</h1></div>
+<form class="card" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {% call settings_fields(form) %}
+  <label>Identificador <input name="slug" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{ form.slug or '' }}">
+    <small>Letras minúsculas, números y guiones. No se puede cambiar después.</small>
+  </label>
+  {% endcall %}
+  <div class="actions"><button class="primary">Crear cliente</button><a class="button" href="{{ url_for('admin.stores') }}">Cancelar</a></div>
+</form>
+{% endblock %}

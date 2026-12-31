@@ -1,0 +1,72 @@
+{% extends "panel_base.html" %}
+{% from "panel_macros.html" import meter, status_tag, settings_fields, new_key_box, keys_card, days_card %}
+{% block title %}{{ store.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ store.name }} {{ status_tag(store) }}</h1>
+    <p class="muted">{{ store.slug }} · {{ product_count|thousands }} productos</p>
+  </div>
+  <div class="actions">
+    <a class="button" href="{{ url_for('main.analytics', store=store.uuid) }}">Ver analytics</a>
+    <form method="post" action="{{ url_for('admin.change_status', uuid=store.uuid) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="{{ 'suspended' if store.is_active else 'active' }}">
+      <button class="{{ 'danger' if store.is_active }}">{{ 'Suspender' if store.is_active else 'Activar' }}</button>
+    </form>
+  </div>
+</div>
+
+{{ new_key_box(new_key) }}
+{% if password_link %}
+<section class="card key-reveal" role="status">
+  <h2>Enviale este enlace a {{ password_link.email }}</h2>
+  <p>Con él elige su contraseña. Sirve una sola vez y vence en 7 días.</p>
+  <input class="mono" readonly value="{{ password_link.url }}" aria-label="Enlace para elegir la contraseña" onfocus="this.select()">
+</section>
+{% endif %}
+
+<section class="stats">
+  <div class="card"><h2>Solicitudes del mes</h2>{{ meter(month.requests, store.requests_per_month, 'Solicitudes') }}</div>
+  <div class="card"><h2>Reemplazos del mes</h2>{{ meter(month.replacements, store.replacements_per_month, 'Reemplazos') }}</div>
+  <div class="card"><h2>Costo de imágenes del mes</h2><p class="figure">{{ cost|usd }}</p><p class="muted">Estimado con el precio por token de OpenAI</p></div>
+</section>
+
+<section class="card">
+  <div>
+    <h2>Personas con acceso</h2>
+    <p class="muted">Ven el uso y manejan sus API keys. No pueden cambiar los límites.</p>
+  </div>
+  {% for user in store.users %}
+  <div class="key-slot">
+    <div class="key-info"><span class="strong">{{ user.email }}</span><span class="muted">{{ 'Activo' if user.password_hash else 'Todavía no eligió su contraseña' }}</span></div>
+    <div class="actions">
+      <form method="post" action="{{ url_for('admin.new_password_link', uuid=store.uuid, user_uuid=user.uuid) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="small">Enlace de contraseña</button>
+      </form>
+      <form method="post" action="{{ url_for('admin.delete_user', uuid=store.uuid, user_uuid=user.uuid) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="danger small" aria-label="Quitar el acceso a {{ user.email }}">Quitar acceso</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+  <form class="inline-form" method="post" action="{{ url_for('admin.create_user', uuid=store.uuid) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Email <input name="email" type="email" required maxlength="255"></label>
+    <button class="primary">Agregar persona</button>
+  </form>
+</section>
+
+{{ keys_card(store, url_for('admin.issue_key', uuid=store.uuid), url_for('admin.revoke_key', uuid=store.uuid)) }}
+
+<form class="card" method="post" action="{{ url_for('admin.update_store', uuid=store.uuid) }}">
+  <h2>Datos y límites</h2>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {{ settings_fields(form) }}
+  <div class="actions"><button class="primary">Guardar cambios</button></div>
+</form>
+
+{{ days_card(days) }}
+{% endblock %}

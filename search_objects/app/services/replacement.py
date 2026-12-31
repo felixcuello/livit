@@ -1,6 +1,7 @@
 import base64
 import io
 import mimetypes
+from dataclasses import dataclass
 from functools import lru_cache
 
 from flask import current_app
@@ -47,6 +48,17 @@ Photorealistic photograph. Change only the insertion of the product.
 _ENGLISH_BY_SPANISH_LABEL: dict[str, str] = {}
 for _english, _spanish in FURNITURE_LABELS.items():
     _ENGLISH_BY_SPANISH_LABEL.setdefault(_spanish, _english)
+
+
+@dataclass(frozen=True)
+class ReplacementResult:
+    """The new image, and what the image model reported about its cost."""
+
+    png: bytes
+    model: str
+    text_input_tokens: int | None = None
+    image_input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class ReplacementError(RuntimeError):
@@ -99,8 +111,8 @@ def replace_object_in_image(
     label: str,
     box: dict,
     box_image_size: tuple[int, int] | None = None,
-) -> bytes:
-    """Replace the detected object with the product's first photo and return the PNG bytes.
+) -> ReplacementResult:
+    """Replace the detected object with the product's first photo and return the new PNG image.
 
     The box is in pixels of an image of box_image_size (the photo the detector saw). When the
     input is an earlier result, that size differs from the input, so the position is computed
@@ -119,9 +131,10 @@ def replace_object_in_image(
         position=describe_position(box, *(box_image_size or original.size)),
         product_notes=product.replace_prompt,
     )
+    model = current_app.config["OPENAI_IMAGE_MODEL"]
     try:
         response = _openai_client().images.edit(
-            model=current_app.config["OPENAI_IMAGE_MODEL"],
+            model=model,
             image=[
                 _image_file_for_upload(original_bytes),
                 (photo_key.rsplit("/", 1)[-1], download_image(photo_key), photo_type),
@@ -139,4 +152,12 @@ def replace_object_in_image(
     encoded = response.data[0].b64_json
     if not encoded:
         raise ReplacementError("No pudimos generar la imagen. Intente nuevamente.")
-    return base64.b64decode(encoded)
+    usage = response.usage
+    details = usage.input_tokens_details if usage else None
+    return ReplacementResult(
+        png=base64.b64decode(encoded),
+        model=model,
+        text_input_tokens=details.text_tokens if details else None,
+        image_input_tokens=details.image_tokens if details else None,
+        output_tokens=usage.output_tokens if usage else None,
+    )

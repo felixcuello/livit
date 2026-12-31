@@ -1,7 +1,7 @@
 all:
 	@echo ""
 	@echo "========================================================================== "
-	@echo "   Search Objects "
+	@echo "   Livit "
 	@echo "========================================================================== "
 	@echo ""
 	@echo " make build                     # Build the containers"
@@ -13,8 +13,8 @@ all:
 	@echo " make db-migrate                # Apply pending migrations (rails db:migrate)"
 	@echo " make db-generate               # Autogenerate a migration (MSG='...')"
 	@echo " make db-ping                   # SELECT 1 against MySQL"
-	@echo " make db-seed                   # Seed the database"
-	@echo " make db-import-bercomat        # Import the curated Bercomat products and photos"
+	@echo " make admin-create EMAIL=...    # Create a Livit admin, or change its password"
+	@echo " make test                      # Run the tests in a separate database"
 	@echo ""
 
 build:
@@ -47,8 +47,9 @@ db-generate:
 db-ping:
 	@docker compose run --rm web flask db-ping
 
-db-seed:
-	@docker compose run --rm web flask seed
+admin-create:
+	@docker compose run --rm web flask create-admin "$(EMAIL)"
 
-db-import-bercomat:
-	@docker compose run --rm web flask import-bercomat
+test:
+	@docker compose run --rm -T db sh -c 'mysql -h db -uroot -p"$$MYSQL_ROOT_PASSWORD" -e "CREATE DATABASE IF NOT EXISTS $${MYSQL_DATABASE}_test CHARACTER SET utf8mb4"'
+	@docker compose run --rm web sh -c 'MYSQL_USER=root MYSQL_PASSWORD="$$MYSQL_ROOT_PASSWORD" MYSQL_DATABASE="$${MYSQL_DATABASE}_test" python -m pytest tests'

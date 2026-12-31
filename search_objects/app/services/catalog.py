@@ -1,5 +1,6 @@
 import io
 import re
+from urllib.parse import urlsplit
 
 from PIL import Image as PilImage
 from PIL import UnidentifiedImageError
@@ -16,11 +17,20 @@ MAX_RESULTS = 50
 SKU_PATTERN = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}")
 FILENAME_PATTERN = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}\.(jpg|jpeg|png|webp)")
 PHOTO_FORMATS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
-MAX_TEXT_LENGTH = {"name": 255, "description": 5_000, "replace_prompt": 5_000, "provider": 255}
+MAX_TEXT_LENGTH = {"name": 255, "description": 5_000, "replace_prompt": 5_000, "provider": 255, "url": 2048}
 
 
 class CatalogDataError(ValueError):
     """Invalid product data; the message is safe to show to the caller."""
+
+
+def _is_web_url(value: str) -> bool:
+    # The try-on turns it into a link, so other schemes such as "javascript:" are refused.
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
 
 
 def search_products(store_id: int, query: str) -> list[Product]:
@@ -61,9 +71,11 @@ def product_to_dict(product: Product) -> dict:
     photos = sorted(product.images, key=lambda image: image.id)
     return {
         "uuid": product.uuid,
+        "sku": product.external_sku,
         "name": product.name,
         "description": product.description,
         "provider": product.provider.name if product.provider else None,
+        "url": product.url,
         "images": [public_url(photo.uri) for photo in photos],
     }
 
@@ -102,6 +114,8 @@ def save_product(store: Store, sku: str, data: dict) -> tuple[Product, bool]:
             values[field] = (value or "").strip() or None
             if values[field] and len(values[field]) > limit:
                 raise CatalogDataError(f"El campo {field} admite hasta {limit} caracteres.")
+    if values.get("url") and not _is_web_url(values["url"]):
+        raise CatalogDataError("El campo url tiene que ser una dirección web completa.")
     product = find_by_sku(store.id, sku)
     is_new = product is None
     if (is_new or "name" in values) and not values.get("name"):

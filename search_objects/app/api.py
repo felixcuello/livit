@@ -1,14 +1,16 @@
 """Public API of Livit (/v1). Every store calls it with its own key.
 
 Public keys work only from the sites listed in the store. Secret keys work only from servers.
+The embedded try-on sends a token instead, made by app/embed.py from the public key of the store.
 """
 
 from flask import Blueprint, Response, current_app, g, jsonify, request
 
 from app.models.store import KEY_PUBLIC, KEY_SECRET
 from app.services.analytics import find_visit, record_product_search, start_visit
-from app.services.catalog import find_product, product_to_dict, search_products
+from app.services.catalog import find_by_sku, find_product, product_to_dict, search_products
 from app.services.detector import InvalidImageError, clamp_threshold, load_image
+from app.services.embed import EMBED_TOKEN_PREFIX, find_key_of_embed_token
 from app.services.replacement import ReplacementError
 from app.services.stores import find_api_key, touch_api_key
 from app.services.tryon import detect_in_photo, replace_in_photo
@@ -43,13 +45,18 @@ def authenticate():
         return response
 
     scheme, _, text = request.headers.get("Authorization", "").partition(" ")
-    api_key = find_api_key(text.strip()) if scheme.lower() == "bearer" and text else None
+    text = text.strip() if scheme.lower() == "bearer" else ""
+    is_embedded = text.startswith(EMBED_TOKEN_PREFIX)
+    api_key = find_key_of_embed_token(text) if is_embedded else find_api_key(text) if text else None
+    if api_key is None and is_embedded:
+        return api_error(401, "embed_expired", "La sesión del probador venció. Volvé a cargar la página.")
     if api_key is None:
         return api_error(401, "invalid_key", "La API key no existe o fue revocada.")
 
     store = api_key.store
     origin = request.headers.get("Origin")
-    if api_key.kind == KEY_PUBLIC:
+    # The embedded page is Livit's own, and it was only given to the sites of the store.
+    if api_key.kind == KEY_PUBLIC and not is_embedded:
         if origin not in store.allowed_origins:
             return api_error(403, "origin_not_allowed", "Este sitio no está habilitado para usar la API key.")
         g.allowed_origin = origin
@@ -143,7 +150,13 @@ def detect():
 
 @bp.get("/products")
 def products():
-    """Return the store's products that match the label of an object."""
+    """Return the store's products that match the label of an object, or the one of a SKU."""
+    sku = request.args.get("sku")
+    if sku is not None:
+        product = find_by_sku(g.store.id, sku)
+        if product is None:
+            return api_error(404, "product_not_found", "El producto no existe.")
+        return jsonify({"sku": sku, "products": [with_absolute_photos(product_to_dict(product))]})
     label = (request.args.get("label") or "").strip()
     if not label or len(label) > MAX_LABEL_LENGTH:
         return api_error(400, "invalid_label", "Falta el tipo de objeto, o es demasiado largo.")

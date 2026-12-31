@@ -88,6 +88,35 @@
 </section>
 {% endmacro %}
 
+{% macro embed_card(store, brand_url, new_key) %}
+{% set key = new_key if new_key and new_key.startswith('lvt_pub_') else 'TU_KEY_PUBLICA' %}
+<section class="card" id="embed">
+  <div>
+    <h2>Probador para la web</h2>
+    <p class="muted">Se inserta copiando un código, como un video. Funciona solo en los sitios habilitados.{% if key == 'TU_KEY_PUBLICA' %} Cambiá TU_KEY_PUBLICA por la key pública.{% endif %}</p>
+  </div>
+  <label>Dentro de una página
+    <textarea class="mono" rows="3" readonly onfocus="this.select()">&lt;iframe src="{{ livit_url() }}/embed?key={{ key }}" title="Probalo en tu ambiente" width="100%" height="720" style="border:0">&lt;/iframe>
+&lt;script src="{{ livit_url() }}/embed.js" async>&lt;/script></textarea>
+  </label>
+  <label>Botón en la ficha de un producto
+    <textarea class="mono" rows="3" readonly onfocus="this.select()">&lt;button type="button" data-livit-key="{{ key }}" data-livit-sku="SKU_DEL_PRODUCTO">Probalo en tu ambiente&lt;/button>
+&lt;script src="{{ livit_url() }}/embed.js" async>&lt;/script></textarea>
+    <small>Abre el probador en una ventana. Sin data-livit-sku, se abre sin un producto elegido.</small>
+  </label>
+  <form class="brand-form" method="post" action="{{ brand_url }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Color <input name="brand_color" type="color" value="{{ store.brand_color or '#0f6b5c' }}"></label>
+    <label>Logo <input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+    {% if store.brand_logo %}
+    <img class="brand-logo" src="{{ media_url(store.brand_logo) }}" alt="Logo actual">
+    <label class="check"><input type="checkbox" name="remove_logo" value="1"><span>Quitar el logo</span></label>
+    {% endif %}
+    <button class="primary">Guardar apariencia</button>
+  </form>
+</section>
+{% endmacro %}
+
 {% macro days_card(days) %}
 <section class="card">
   <h2>Uso por día (UTC)</h2>

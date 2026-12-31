@@ -1,5 +1,5 @@
 {% extends "panel_base.html" %}
-{% from "panel_macros.html" import meter, status_tag, settings_fields, new_key_box, keys_card, days_card %}
+{% from "panel_macros.html" import meter, status_tag, settings_fields, new_key_box, keys_card, embed_card, days_card %}
 {% block title %}{{ store.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -60,6 +60,8 @@
 </section>
 
 {{ keys_card(store, url_for('admin.issue_key', uuid=store.uuid), url_for('admin.revoke_key', uuid=store.uuid)) }}
+
+{{ embed_card(store, url_for('admin.save_brand', uuid=store.uuid), new_key) }}
 
 <form class="card" method="post" action="{{ url_for('admin.update_store', uuid=store.uuid) }}">
   <h2>Datos y límites</h2>

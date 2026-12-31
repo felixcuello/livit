@@ -47,7 +47,6 @@ def _answer(product: Product, status: int = 200):
     return jsonify(
         {
             **with_absolute_photos(product_to_dict(product)),
-            "sku": product.external_sku,
             "replace_prompt": product.replace_prompt,
             "photo_names": [photo.uri.rsplit("/", 1)[-1] for photo in photos],
         }
@@ -66,7 +65,7 @@ def get_product(sku):
 
 @bp.put("/<sku>")
 def put_product(sku):
-    """Create or update a product from JSON: name, description, provider, replace_prompt."""
+    """Create or update a product from JSON: name, description, provider, url, replace_prompt."""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return api_error(400, "invalid_product", "Mandá los datos del producto en JSON.")

@@ -7,8 +7,7 @@ Livit detects the objects, searches the catalog of the store and generates the n
 - `/` is the public site of Livit, and `/demo` the form to ask for a demo. The livit admin reads the requests in `/admin/demos`.
 - `/v1` is the API that the stores use.
 - `/admin`, `/panel` and `/analytics` are described below.
-
-The embedded module is not built yet.
+- `/embed` is the try-on that the stores insert in their sites, and `/embed.js` the script that opens it.
 
 The first detection downloads the Hugging Face model (OWLv2) and can take several minutes, especially on CPU.
 The proofs of concept in `search_objects/poc/` are not part of the app.
@@ -93,6 +92,7 @@ Send the key as `Authorization: Bearer <key>`.
 POST /v1/visits                  start a visit: {"visit_id": "..."}
 POST /v1/detect                  form: image, threshold (optional), sample (optional)
 GET  /v1/products?label=espejo   products of the store for a kind of object
+GET  /v1/products?sku=100        the product with that SKU
 POST /v1/replace                 form: image, product_uuid, label, xmin, ymin, xmax, ymax,
                                  image_width and image_height (size of the photo the box refers to)
 ```
@@ -108,7 +108,7 @@ Over a limit the status is 429, and `Retry-After` has the seconds to wait.
 Each store loads its own products with its secret key. A product is identified by the SKU of the store:
 
 ```
-PUT    /v1/catalog/<sku>                 JSON: name, description, provider, replace_prompt
+PUT    /v1/catalog/<sku>                 JSON: name, description, provider, url, replace_prompt
 PUT    /v1/catalog/<sku>/photos/<file>   the photo as the body (.jpg, .jpeg, .png or .webp)
 GET    /v1/catalog/<sku>
 DELETE /v1/catalog/<sku>
@@ -117,7 +117,32 @@ DELETE /v1/catalog/<sku>
 `PUT` creates or updates, and only changes the fields that are sent.
 The search looks for the label of the object ("espejo", "piso"...) in the name and the description.
 The first photo that was added is the one sent to the image model, and `replace_prompt` has notes for that product.
+`url` is the page of the product in the site of the store, and the try-on links to it.
 These requests count against the limits of the store.
+
+### Embedded try-on
+
+The panels have both codes ready to copy, and the color and logo that the try-on shows.
+Inside a page, like a video:
+
+```html
+<iframe src="https://livit/embed?key=lvt_pub_..." title="Probalo en tu ambiente" width="100%" height="720" style="border:0"></iframe>
+<script src="https://livit/embed.js" async></script>
+```
+
+The script is only needed so the try-on can take the whole screen on phones.
+As a button that opens it in a window, with a product already chosen (`data-livit-sku` is optional):
+
+```html
+<button type="button" data-livit-key="lvt_pub_..." data-livit-sku="100">Probalo en tu ambiente</button>
+<script src="https://livit/embed.js" async></script>
+```
+
+Browsers show `/embed` only inside the sites listed in the store (`frame-ancestors`).
+The page is Livit's own, so it calls the API with a token made from the public key, which lasts 12 hours.
+The token stops working when the key is replaced, so a rotation includes changing the key in the inserted code.
+It needs `SECRET_KEY`. Set `PUBLIC_BASE_URL` too, because the codes to copy use it.
+If the site of a store has its own Content-Security-Policy, it must allow Livit in `script-src` and `frame-src`.
 
 ### Tests
 

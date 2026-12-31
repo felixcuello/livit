@@ -22,6 +22,8 @@ class Product(UuidMixin, TimestampMixin, db.Model):
     replace_prompt: Mapped[str | None] = mapped_column(Text)
     # SKU in the store's own catalog; with store_id it identifies the product when importing.
     external_sku: Mapped[str | None] = mapped_column(String(64))
+    # Page of the product in the store's site.
+    url: Mapped[str | None] = mapped_column(String(2048))
     provider_id: Mapped[int | None] = mapped_column(
         ForeignKey("providers.id", ondelete="RESTRICT", name="fk_products_provider_id")
     )

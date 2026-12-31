@@ -125,3 +125,6 @@ details[open] { flex-basis: 100%; }
   .inline-form { grid-template-columns: 1fr; }
   main { padding: 24px 16px 48px; }
 }
+.brand-form { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
+.brand-logo { max-width: 160px; max-height: 40px; }
+input[type="color"] { width: 64px; height: 40px; padding: 4px; }

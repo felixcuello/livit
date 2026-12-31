@@ -1,5 +1,5 @@
 {% extends "panel_base.html" %}
-{% from "panel_macros.html" import meter, status_tag, new_key_box, keys_card, days_card %}
+{% from "panel_macros.html" import meter, status_tag, new_key_box, keys_card, embed_card, days_card %}
 {% block title %}{{ store.name }}{% endblock %}
 {% block content %}
 <div class="page-head"><h1>{{ store.name }} {{ status_tag(store) }}</h1></div>
@@ -16,6 +16,8 @@
 <p class="muted">Los meses empiezan el día 1 a las 00:00 UTC. Para ampliar los límites, escribile al equipo de Livit.</p>
 
 {{ keys_card(store, url_for('panel.issue_key'), url_for('panel.revoke_key')) }}
+
+{{ embed_card(store, url_for('panel.save_brand'), new_key) }}
 
 <section class="card">
   <div><h2>Sitios habilitados</h2><p class="muted">Las keys públicas solo funcionan desde estos sitios. Los configura el equipo de Livit.</p></div>

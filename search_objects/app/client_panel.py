@@ -3,7 +3,8 @@
 Its analytics are a paid service that Livit turns on for each store.
 
 The store always comes from the logged in user, never from the request. Limits, sites and the
-status of the store are read only here: only Livit admins change them.
+status of the store are read only here: only Livit admins change them. The look of the embedded
+try-on can be changed by both.
 """
 
 from flask import Blueprint, flash, g, redirect, render_template, url_for
@@ -13,6 +14,7 @@ from app.panel_common import (
     issue_requested_key,
     protect,
     revoke_requested_key,
+    save_requested_brand,
     usage_context,
 )
 from app.services.auth import require_client
@@ -64,4 +66,11 @@ def issue_key():
 def revoke_key():
     revoke_requested_key(g.user.store)
     flash("La key dejó de funcionar.", "ok")
+    return redirect(url_for("panel.home"))
+
+
+@bp.post("/brand")
+@require_client
+def save_brand():
+    save_requested_brand(g.user.store)
     return redirect(url_for("panel.home"))

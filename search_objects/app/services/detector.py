@@ -50,9 +50,40 @@ def select_device():
 
 @lru_cache(maxsize=1)
 def get_detector():
-    from transformers import pipeline
+    """Return the processor and the model, loaded once."""
+    from transformers import Owlv2ForObjectDetection, Owlv2Processor
 
-    return pipeline("zero-shot-object-detection", model=MODEL_ID, device=select_device())
+    processor = Owlv2Processor.from_pretrained(MODEL_ID)
+    model = Owlv2ForObjectDetection.from_pretrained(MODEL_ID).to(select_device()).eval()
+    return processor, model
+
+
+def _find(image: Image.Image, threshold: float) -> list[dict]:
+    """Look for every label in one pass over the image.
+
+    The transformers pipeline reads the whole image again for each label, which is several times
+    slower. Here each box keeps its best label, as _suppress_overlaps does with repeated boxes.
+    """
+    import torch
+
+    processor, model = get_detector()
+    prompts = list(FURNITURE_LABELS)
+    inputs = processor(text=[prompts], images=image, return_tensors="pt").to(model.device)
+    with torch.inference_mode():
+        outputs = model(**inputs)
+    found = processor.post_process_grounded_object_detection(
+        outputs, threshold=threshold, target_sizes=[(image.height, image.width)]
+    )[0]
+    return [
+        {
+            "label": prompts[label],
+            "score": score,
+            "box": dict(zip(("xmin", "ymin", "xmax", "ymax"), box, strict=True)),
+        }
+        for score, label, box in zip(
+            found["scores"].tolist(), found["labels"].tolist(), found["boxes"].tolist(), strict=True
+        )
+    ]
 
 
 def load_image(data: bytes) -> Image.Image:
@@ -85,9 +116,7 @@ def _suppress_overlaps(detections):
 
 def detect_objects(image: Image.Image, threshold: float = DEFAULT_THRESHOLD) -> list[dict]:
     with _inference_lock:
-        detections = get_detector()(
-            image, candidate_labels=list(FURNITURE_LABELS), threshold=threshold
-        )
+        detections = _find(image, threshold)
     detections = _suppress_overlaps(detections)
     return sorted(
         (

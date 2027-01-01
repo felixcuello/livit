@@ -10,6 +10,7 @@ from app.api import bp as api_bp
 from app.catalog_api import bp as catalog_bp
 from app.client_panel import bp as client_panel_bp
 from app.config import Config
+from app.embed import bp as embed_bp
 from app.extensions import db, migrate
 from app.login import bp as login_bp
 from app.panel_common import register_helpers
@@ -30,6 +31,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(bp)
     app.register_blueprint(site_bp)
     app.register_blueprint(demo_bp)
+    app.register_blueprint(embed_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(login_bp)
     app.register_blueprint(admin_bp)

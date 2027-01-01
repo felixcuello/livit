@@ -9,7 +9,7 @@ from flask_migrate import upgrade
 from PIL import Image as PilImage
 from sqlalchemy import text
 
-from app import create_app
+from app import api, create_app
 from app.extensions import db
 from app.models import Image, Product, Store
 from app.services import tryon
@@ -92,6 +92,7 @@ def photo():
 @pytest.fixture(autouse=True)
 def fake_models(monkeypatch):
     """Replace the detector and the image model, which are slow and cost money."""
+    monkeypatch.setattr(api, "get_detector", lambda: None)
     box = {"xmin": 1, "ymin": 2, "xmax": 20, "ymax": 22}
     monkeypatch.setattr(
         tryon,

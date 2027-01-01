@@ -46,6 +46,10 @@ class Store(UuidMixin, TimestampMixin, db.Model):
     # Paid service: lets the users of the store see their own analytics.
     analytics_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
+    # Look of the embedded try-on: "#rrggbb", and the bucket key of the logo.
+    brand_color: Mapped[str | None] = mapped_column(String(7))
+    brand_logo: Mapped[str | None] = mapped_column(String(255))
+
     api_keys = relationship("ApiKey", back_populates="store", order_by="ApiKey.id")
     users = relationship("User", back_populates="store", order_by="User.email")
 

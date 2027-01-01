@@ -13,7 +13,13 @@ from app.models.store import (
     STORE_ACTIVE,
     STORE_SUSPENDED,
 )
-from app.panel_common import issue_requested_key, protect, revoke_requested_key, usage_context
+from app.panel_common import (
+    issue_requested_key,
+    protect,
+    revoke_requested_key,
+    save_requested_brand,
+    usage_context,
+)
 from app.services.auth import (
     UserDataError,
     create_client_user,
@@ -159,6 +165,13 @@ def issue_key(uuid):
 def revoke_key(uuid):
     revoke_requested_key(_store_or_404(uuid))
     flash("La key dejó de funcionar.", "ok")
+    return redirect(url_for("admin.store_detail", uuid=uuid))
+
+
+@bp.post("/stores/<uuid>/brand")
+@require_livit_admin
+def save_brand(uuid):
+    save_requested_brand(_store_or_404(uuid))
     return redirect(url_for("admin.store_detail", uuid=uuid))
 
 

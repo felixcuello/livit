@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Probalo en tu ambiente · {{ store.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='embed.css') }}">
+  <script src="{{ url_for('static', filename='js/embed.js') }}" defer></script>
+</head>
+<body data-token="{{ token }}" data-sku="{{ sku }}" data-color="{{ color }}" data-text-color="{{ text_color }}"{% if is_dialog %} class="is-dialog"{% endif %}>
+  <header>
+    {% if logo %}<img class="logo" src="{{ logo }}" alt="{{ store.name }}">{% else %}<span class="store-name">{{ store.name }}</span>{% endif %}
+    <button type="button" class="close" id="close" aria-label="Cerrar" hidden>✕</button>
+  </header>
+
+  <main id="app" data-step="start">
+    <section class="start" id="start">
+      <img id="start-photo" class="start-photo" alt="" hidden>
+      <h1 id="start-title">Probalo en tu ambiente</h1>
+      <p id="start-text">Subí una foto de tu casa, tocá un objeto y cambialo por uno de nuestro catálogo.</p>
+      <button type="button" class="primary" id="choose">Elegir una foto</button>
+      <small>La foto se procesa con inteligencia artificial. Livit no la guarda.</small>
+    </section>
+
+    <section class="stage-area" id="stage-area" hidden>
+      <div class="stage" id="stage">
+        <img id="after" alt="Tu ambiente">
+        <img id="before" alt="Tu ambiente antes de los cambios" hidden>
+        <div id="boxes"></div>
+        <input type="range" id="slider" min="0" max="100" value="50" aria-label="Comparar el antes y el después" hidden>
+        <span class="divider" id="divider" hidden></span>
+        <p class="busy" id="busy" role="status" hidden></p>
+      </div>
+      <div class="tools">
+        <button type="button" id="compare" aria-pressed="false" hidden>Antes y después</button>
+        <button type="button" id="undo" hidden>Deshacer</button>
+        <a class="button" id="download" download="mi-ambiente.png" hidden>Bajar imagen</a>
+        <button type="button" id="another">Otra foto</button>
+      </div>
+    </section>
+
+    <aside id="side" hidden>
+      <h2 id="side-title" tabindex="-1"></h2>
+      <p id="side-text"></p>
+      <ul id="products"></ul>
+      <div id="changes" hidden><h3>Lo que cambiaste</h3><ul id="change-list"></ul></div>
+    </aside>
+    <p class="error" id="error" role="alert" hidden></p>
+  </main>
+
+  <footer><a href="{{ url_for('site.home', _external=True) }}" target="_blank" rel="noopener">Con la tecnología de Livit</a></footer>
+  <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+</body>
+</html>

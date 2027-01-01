@@ -9,7 +9,14 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 from app.models.store import KEY_PUBLIC, KEY_SECRET
 from app.services.analytics import find_visit, record_product_search, start_visit
 from app.services.catalog import find_by_sku, find_product, product_to_dict, search_products
-from app.services.detector import InvalidImageError, clamp_threshold, load_image
+from app.services.detector import (
+    LOADING_RETRY_SECONDS,
+    DetectorNotReadyError,
+    InvalidImageError,
+    clamp_threshold,
+    get_detector,
+    load_image,
+)
 from app.services.embed import EMBED_TOKEN_PREFIX, find_key_of_embed_token
 from app.services.replacement import ReplacementError
 from app.services.stores import find_api_key, touch_api_key
@@ -104,6 +111,16 @@ def limit_error(error: LimitExceededError):
     return response
 
 
+@bp.errorhandler(DetectorNotReadyError)
+def detector_not_ready(error):
+    if error.failed:
+        response = api_error(503, "detector_unavailable", "No se pudo cargar el modelo que detecta los objetos.")
+    else:
+        response = api_error(503, "detector_loading", "El modelo que detecta los objetos se está cargando. Probá en unos minutos.")
+    response.headers["Retry-After"] = str(LOADING_RETRY_SECONDS)
+    return response
+
+
 def with_absolute_photos(product: dict) -> dict:
     # The API is used from other sites, so relative photo links would point to the wrong host.
     base = current_app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")
@@ -128,6 +145,7 @@ def detect():
     uploaded = request.files.get("image")
     if uploaded is None:
         return api_error(400, "missing_image", "Falta la imagen.")
+    get_detector()  # refuses the photo at once, before starting a visit, if the model is not ready
     try:
         image = load_image(uploaded.read())
     except InvalidImageError:

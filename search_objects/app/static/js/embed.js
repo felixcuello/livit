@@ -33,6 +33,7 @@
 
   function messageFor(status, code) {
     if (code === "rate_limited") return "Hay mucha gente usando el probador. Probá de nuevo en un minuto.";
+    if (code === "detector_loading") return "El probador se está preparando. Probá de nuevo en unos minutos.";
     if (code === "embed_expired") return "El probador estuvo abierto mucho tiempo. Volvé a cargar la página.";
     if (code === "invalid_image") return "No pudimos leer la foto. Probá con otra.";
     if (code === "replacement_failed") return "No pudimos generar la imagen. Probá de nuevo.";

@@ -9,7 +9,10 @@ Livit detects the objects, searches the catalog of the store and generates the n
 - `/admin`, `/panel` and `/analytics` are described below.
 - `/embed` is the try-on that the stores insert in their sites, and `/embed.js` the script that opens it.
 
-The first detection downloads the Hugging Face model (OWLv2) and can take several minutes, especially on CPU.
+The app downloads the Hugging Face model (OWLv2, about 600 MB) the first time it starts, into the `hf_cache` volume.
+Until it ends, `/v1/detect` answers at once with a 503 and the code `detector_loading`; the log says when the model is ready.
+If the download fails, the code is `detector_unavailable`, the log has the reason, and the next photo after 30 seconds tries again.
+The `HF_TOKEN` warning of Hugging Face is not an error: the model is public. Setting `HF_TOKEN` in `.env` is optional, and helps if Hugging Face limits the downloads without an account.
 The proofs of concept in `search_objects/poc/` are not part of the app.
 
 ## Database

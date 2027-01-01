@@ -11,6 +11,7 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       HF_HOME: /root/.cache/huggingface
+      HF_TOKEN: ${HF_TOKEN:-}
       FLASK_APP: main.py
       S3_ENDPOINT_URL: http://silo:9000
       S3_BUCKET: ${S3_BUCKET}
